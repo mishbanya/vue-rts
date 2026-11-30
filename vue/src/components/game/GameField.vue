@@ -18,6 +18,7 @@
             :object="o"
             :type="OBJECT_TYPES[o.type]"
             :selected="o.id === game.selectedId"
+            :group-color="getGroup(o.groupId)?.color"
             @select="select(o.id)"/>
 
         <GameObject
@@ -27,6 +28,7 @@
             :object="u"
             :type="UNIT_TYPES[u.type]"
             :selected="u.id === game.selectedId"
+            :group-color="getGroup(u.groupId)?.color"
             @select="select(u.id)"/>
 
         <div
@@ -43,7 +45,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
-import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
+import { CAMERA, OBJECT_TYPES, UNIT_TYPES, getGroup } from '@/game/config'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
 import type { MoveCommand, Point, Unit } from '@/game/types'
 

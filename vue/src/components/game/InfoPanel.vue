@@ -2,10 +2,19 @@
   <div class="info-panel">
     <template v-if="selected">
       <div class="name">{{ typeName }}</div>
+      <div v-if="group" class="group">
+        <span class="group-dot" :style="{ background: group.color }" />
+        {{ group.name }}
+      </div>
       <div>ID: {{ selected.id }}</div>
       <div>Координаты: {{ Math.round(selected.position.x) }}, {{ Math.round(selected.position.y) }}</div>
+      <div v-if="currentHealth !== undefined && maxHealth !== undefined">
+        Здоровье: {{ currentHealth }} / {{ maxHealth }}
+      </div>
       <template v-if="unit">
-        <div>Скорость: {{ unitSpeed }}</div>
+        <div>Урон: {{ unitType?.damage }}</div>
+        <div>Скорость передвижения: {{ unitSpeed }}</div>
+        <div>Интервал атаки: {{ unitType?.attackSpeed }}</div>
         <div>{{ unitAction }}</div>
       </template>
       <button v-if="unit" @click="store.commit('game/destroySelectedUnit')">Самоуничтожение</button>
@@ -31,7 +40,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useStore } from 'vuex'
-import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
+import {getGroup, OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
 import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
@@ -41,10 +50,18 @@ const typeName = computed(() => {
   if (unit.value) return UNIT_TYPES[unit.value.type].name
   if (selected.value) return OBJECT_TYPES[selected.value.type].name
 })
+const group = computed(() => getGroup(selected.value?.groupId))
 const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speedPxPerSecond)
 const unitAction = computed(() => store.getters['game/selectedCommand'] ? 'Движется' : 'Стоит')
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])
 const selectedType = computed(() => unitType.value ?? (selected.value && OBJECT_TYPES[selected.value.type]))
+const currentHealth = computed(() => selected.value?.health)
+const maxHealth = computed(() =>
+    unitType.value?.maxHealth ??
+    (selected.value
+        ? OBJECT_TYPES[selected.value.type]?.maxHealth
+        : undefined)
+)
 </script>
 
 <style scoped lang="scss">

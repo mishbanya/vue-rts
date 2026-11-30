@@ -15,6 +15,7 @@ const props = defineProps<{
   object: GameObject
   type: ObjectType
   selected: boolean
+  groupColor?: string
 }>()
 
 // событие для родителя (GameField): если на объект кликнули, его надо выбрать
@@ -32,6 +33,9 @@ const style = computed(() => {
     width: props.type.width + 'px',
     height: props.type.height + 'px',
     background: props.type.color,
+    boxShadow: props.groupColor
+        ? `0 0 0 3px ${props.groupColor}`
+        : undefined,
   }
 })
 

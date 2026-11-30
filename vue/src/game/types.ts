@@ -3,15 +3,27 @@ export interface Point {
   y: number
 }
 
+export interface GroupInfo {
+  id: number
+  name: string
+  color: string
+}
+
 export interface ObjectType {
   name: string
   width: number
   height: number
   color: string
+  maxHealth?: number
   spawnTypes?: string[]
 }
 
+
+
 export interface UnitType extends ObjectType {
+  maxHealth: number
+  damage: number
+  attackSpeed: number
   speedPxPerSecond: number
   terrain: Terrain
 }
@@ -27,11 +39,13 @@ export interface GameObject {
 // статичный объект на карте
 export interface StaticObject extends GameObject {
   type: string // из OBJECT_TYPES
+  health?: number
 }
 
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
   groupId: number
+  health: number
 }
 
 export interface MoveCommand {
