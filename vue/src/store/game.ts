@@ -1,4 +1,4 @@
-import {GROUPS, MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES} from '@/game/config'
+import {MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES, getGroup} from '@/game/config'
 import { clampToMap } from '@/game/coords'
 import type {GameObject, MoveCommand, ObjectType, Point, StaticObject, Terrain, Unit, UnitType} from '@/game/types'
 
@@ -88,7 +88,7 @@ function findSpawnPoint(state: GameState, building: StaticObject, unitType: Unit
   }
 }
 
-function createUnit(unit: Omit<Unit, 'health'>): Unit {
+function createUnit(unit: Unit): Unit {
   return {
     ...unit,
     position: { ...unit.position },
@@ -137,6 +137,7 @@ export default {
       if (!building || building.groupId === undefined) return
       if (!OBJECT_TYPES[building.type].spawnTypes?.includes(type)) return
 
+      const unitType = UNIT_TYPES[type]
       const position = findSpawnPoint(state, building, UNIT_TYPES[type])
 
       if (!position) {
@@ -148,13 +149,14 @@ export default {
         type,
         position,
         groupId: building.groupId,
+        health: unitType.maxHealth,
       }))
     },
     startBuilding(state: GameState, plan: BuildPlan) {
       if (!OBJECT_TYPES[plan.type]?.spawnTypes)
         return
 
-      if (!GROUPS.includes(plan.groupId))
+      if (!getGroup(plan.groupId))
         return
 
       state.selectedId = null
@@ -182,6 +184,7 @@ export default {
         id: state.nextId++,
         type: plan.type,
         groupId: plan.groupId,
+        health: size.maxHealth,
         position,
       }
       state.objects.push(building)
