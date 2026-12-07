@@ -2,45 +2,55 @@
   <div
       ref="screenView"
       class="screen-view"
-      @mousedown.left="() => initSelect()"
+      :class="{ building: game.buildPlan }"
+      @mousedown.left="onMapPress"
       @mousedown.middle.prevent="(event) => startDrag(event)"
+      @wheel.prevent="zoomAtCursor"
       @contextmenu.prevent="(event) => moveSelected(event)"
       @mousemove="(event) => saveMouse(event)"
       @mouseleave="() => resetMouse()">
 
     <div class="world" :style="worldStyle">
-      <GameObject
-          v-for="o in objects"
-          :key="o.id"
-          :object="o"
-          :type="OBJECT_TYPES[o.type]"
-          :selected="o === selected"
-          @select="selected = o"/>
+      <div class="world-origin">
+        <div v-for="cell in waterCells" :key="cell.key" class="water-cell"
+             :style="{ left: cell.x + 'px', top: cell.y + 'px', width: game.map.cell + 'px', height: game.map.cell + 'px' }" />
+        <GameObject
+            v-for="o in game.objects"
+            :key="o.id"
+            :object="o"
+            :type="OBJECT_TYPES[o.type]"
+            :selected="o.id === game.selectedId"
+            :group-color="getGroup(o.groupId)?.color"
+            @select="select(o.id)"/>
 
-      <GameObject
-          v-for="u in units"
-          :key="u.id"
-          class="unit"
-          :object="u"
-          :type="UNIT_TYPES[u.type]"
-          :selected="u === selected"
-          @select="selected = u"/>
+        <GameObject
+            v-for="u in game.units"
+            :key="u.id"
+            class="unit"
+            :object="u"
+            :type="UNIT_TYPES[u.type]"
+            :selected="game.selectedIds.includes(u.id)"
+            :group-color="getGroup(u.groupId)?.color"
+            @select="(event) => select(u.id, event.shiftKey)"/>
 
-      <div
-          v-if="selectedUnit?.target"
-          class="target-mark"
-          :style="targetStyle" />
-
+        <div
+            v-for="(cmd, index) in commands"
+            :key="index"
+            class="target-mark"
+            :style="{ left: cmd.target.x + 'px', top: cmd.target.y + 'px' }" />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useStore } from 'vuex'
+import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
-import { CAMERA, MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES } from '@/game/config'
-import { toMapPx } from '@/game/coords'
-import type { Point, StaticObject, Unit } from '@/game/types'
+import { CAMERA, OBJECT_TYPES, UNIT_TYPES, getGroup } from '@/game/config'
+import { clampToMap, projection, toWorldPoint } from '@/game/coords'
+import type { MoveCommand, Point, Unit } from '@/game/types'
 
 // перетаскивание камеры средней кнопкой мыши
 // dragLast - позиция мыши, до которой камера уже сдвинута, dragCurrent - последняя позиция мыши
@@ -49,52 +59,67 @@ let dragging = false
 let dragLast: Point = { x: 0, y: 0 }
 let dragCurrent: Point = { x: 0, y: 0 }
 
-const selected = defineModel<StaticObject | Unit | null>('selected', { default: null })
+const store = useStore<{ game: GameState }>()
+const game = computed(() => store.state.game)
+const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
+const select = (id: number | null, append = false) => store.commit('game/select', { id, append })
 const screenView = ref<HTMLElement | null>(null)
 const camera = reactive({ x: 0, y: 0 })
+const zoom = ref(1)
 const mouse = { x: 0, y: 0, inside: false }
-const objects = ref<StaticObject[]>(structuredClone(START_OBJECTS))
-const units = ref<Unit[]>(structuredClone(START_UNITS))
-
-const selectedUnit = computed(() => {
-  const selectedValue = selected.value
-  if (!selectedValue) {
-    return null
-  }
-  if ('target' in selectedValue) {
-    return selectedValue
-  }
-  return null
-})
-
 // стили карты: размер, шаг сетки и сдвиг под камеру
 // translate ставит точку camera в центр экрана: если камера едет вправо, то карта уезжает влево
 const worldStyle = computed(() => ({
-  width: MAP.width + 'px',
-  height: MAP.height + 'px',
-  backgroundSize: MAP.cell + 'px ' + MAP.cell + 'px',
-  transform: `translate(${-MAP.width / 2 - camera.x}px, ${-MAP.height / 2 - camera.y}px)`,
+  width: game.value.map.width + 'px',
+  height: game.value.map.height + 'px',
+  backgroundSize: game.value.map.cell + 'px ' + game.value.map.cell + 'px',
+  transform: `translate(-50%, -50%) scale(${zoom.value}) translate(${-camera.x}px, ${-camera.y}px) ${projection}`,
 }))
 
-const targetStyle = computed(() => {
-  const target = selectedUnit.value?.target
-  if (target) {
-    const point = toMapPx(target)
-    return {
-      left: point.x + 'px',
-      top: point.y + 'px',
-    }
-  } else {
-    return {}
-  }
-})
+const commands = computed<MoveCommand[]>(() => store.getters['game/selectedCommands'])
+const waterCells = computed(() => game.value.map.terrain.flatMap((row, rowIndex) =>
+  row.flatMap((terrain, colIndex) => terrain === 'water' ? [{
+    key: `${rowIndex}-${colIndex}`,
+    x: colIndex * game.value.map.cell - game.value.map.width / 2,
+    y: rowIndex * game.value.map.cell - game.value.map.height / 2,
+  }] : [])))
 
-const toWorld = (e: MouseEvent): Point => {
+const offsetFromCenter = (e: MouseEvent): Point => {
   const rect = screenView.value!.getBoundingClientRect()
   return {
-    x: e.clientX - rect.left - rect.width / 2 + camera.x,
-    y: e.clientY - rect.top - rect.height / 2 + camera.y,
+    x: e.clientX - rect.left - rect.width / 2,
+    y: e.clientY - rect.top - rect.height / 2,
   }
+}
+
+const toWorld = (e: MouseEvent): Point => {
+  const offset = offsetFromCenter(e)
+  return toWorldPoint({
+    x: offset.x / zoom.value + camera.x,
+    y: offset.y / zoom.value + camera.y,
+  })
+}
+
+const onMapPress = (e: MouseEvent) => {
+  if (game.value.buildPlan) {
+    store.commit('game/placeBuilding', toWorld(e))
+  } else {
+    select(null)
+  }
+}
+
+const zoomAtCursor = (e: WheelEvent) => {
+  let delta = e.deltaY
+  if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16
+  if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= screenView.value!.clientHeight
+
+  const nextZoom = Math.max(CAMERA.minZoom, Math.min(CAMERA.maxZoom, zoom.value * Math.exp(-delta / 600)))
+  const offset = offsetFromCenter(e)
+  const shift = 1 / zoom.value - 1 / nextZoom
+  camera.x += offset.x * shift
+  camera.y += offset.y * shift
+  zoom.value = nextZoom
+  clampCamera()
 }
 
 const saveMouse = (e: MouseEvent) => {
@@ -110,24 +135,18 @@ const resetMouse = () => {
 }
 
 const moveSelected = (e: MouseEvent) => {
-  if (!selectedUnit.value) {
+  if (!selectedUnits.value.length) {
     return
   }
   const point = toWorld(e)
-  // чтобы не уйти за границы карты
-  selectedUnit.value.target = {
-    x: Math.max(-MAP.width / 2, Math.min(MAP.width / 2, point.x)),
-    y: Math.max(-MAP.height / 2, Math.min(MAP.height / 2, point.y)),
-  }
+  store.commit('game/moveSelected', { target: point, append: e.shiftKey })
 }
 
 const clampCamera = () => {
-  camera.x = Math.max(-MAP.width / 2, Math.min(MAP.width / 2, camera.x))
-  camera.y = Math.max(-MAP.height / 2, Math.min(MAP.height / 2, camera.y))
-}
-
-const initSelect = () => {
-  selected.value = null
+  const center = clampToMap(toWorldPoint(camera), game.value.map)
+  const projected = projection.transformPoint(center)
+  camera.x = projected.x
+  camera.y = projected.y
 }
 
 const startDrag = (e: MouseEvent) => {
@@ -155,8 +174,8 @@ const dragCamera = () => {
   if (!dragging) {
     return
   }
-  camera.x -= dragCurrent.x - dragLast.x
-  camera.y -= dragCurrent.y - dragLast.y
+  camera.x -= (dragCurrent.x - dragLast.x) / zoom.value
+  camera.y -= (dragCurrent.y - dragLast.y) / zoom.value
   dragLast = dragCurrent
   clampCamera()
 }
@@ -168,7 +187,7 @@ const moveCamera = (secondsPassed: number) => {
 
   const width = screenView.value.clientWidth
   const height = screenView.value.clientHeight
-  const step = CAMERA.speedPxPerSecond * secondsPassed
+  const step = CAMERA.speedPxPerSecond * secondsPassed / zoom.value
 
   if (mouse.x < CAMERA.edgePx) {
     camera.x -= step
@@ -186,25 +205,6 @@ const moveCamera = (secondsPassed: number) => {
   clampCamera()
 }
 
-const moveUnits = (secondsPassed: number) => {
-  for (const u of units.value) {
-    if (u.target) {
-      const dx = u.target.x - u.position.x
-      const dy = u.target.y - u.position.y
-      const dist = Math.hypot(dx, dy)
-      const step = UNIT_TYPES[u.type].speedPxPerSecond * secondsPassed
-
-      if (dist <= step) {
-        u.position = u.target
-        u.target = null
-      } else {
-        u.position.x += (dx / dist) * step
-        u.position.y += (dy / dist) * step
-      }
-    }
-  }
-}
-
 let frameId = 0
 let lastTime = 0
 
@@ -217,7 +217,7 @@ const tick = (time: number) => {
 
   dragCamera()
   moveCamera(secondsPassed)
-  moveUnits(secondsPassed)
+  store.commit('game/advanceFrame', secondsPassed)
 
   frameId = requestAnimationFrame(tick)
 }
@@ -258,6 +258,18 @@ onUnmounted(() => {
     linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 1px, transparent 1px);
 }
 
+.world-origin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+.water-cell {
+  position: absolute;
+  background: #256d9d;
+  box-shadow: inset 0 0 0 1px #5bb4df;
+  pointer-events: none;
+}
+
 .unit {
   border-radius: 50%;
 }
@@ -269,6 +281,14 @@ onUnmounted(() => {
   margin: -8px 0 0 -8px;
   border: 2px solid #fff;
   border-radius: 50%;
+  pointer-events: none;
+}
+
+.building {
+  cursor: crosshair;
+}
+
+.building .world-origin {
   pointer-events: none;
 }
 </style>
