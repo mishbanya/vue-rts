@@ -29,14 +29,15 @@
             class="unit"
             :object="u"
             :type="UNIT_TYPES[u.type]"
-            :selected="u.id === game.selectedId"
+            :selected="game.selectedIds.includes(u.id)"
             :group-color="getGroup(u.groupId)?.color"
-            @select="select(u.id)"/>
+            @select="(event) => select(u.id, event.shiftKey)"/>
 
         <div
-            v-if="command"
+            v-for="(cmd, index) in commands"
+            :key="index"
             class="target-mark"
-            :style="{ left: command.target.x + 'px', top: command.target.y + 'px' }" />
+            :style="{ left: cmd.target.x + 'px', top: cmd.target.y + 'px' }" />
       </div>
     </div>
   </div>
@@ -60,8 +61,8 @@ let dragCurrent: Point = { x: 0, y: 0 }
 
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
-const selectedUnit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
-const select = (id: number | null) => store.commit('game/select', id)
+const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
+const select = (id: number | null, append = false) => store.commit('game/select', { id, append })
 const screenView = ref<HTMLElement | null>(null)
 const camera = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
@@ -75,7 +76,7 @@ const worldStyle = computed(() => ({
   transform: `translate(-50%, -50%) scale(${zoom.value}) translate(${-camera.x}px, ${-camera.y}px) ${projection}`,
 }))
 
-const command = computed<MoveCommand | undefined>(() => store.getters['game/selectedCommand'])
+const commands = computed<MoveCommand[]>(() => store.getters['game/selectedCommands'])
 const waterCells = computed(() => game.value.map.terrain.flatMap((row, rowIndex) =>
   row.flatMap((terrain, colIndex) => terrain === 'water' ? [{
     key: `${rowIndex}-${colIndex}`,
@@ -134,11 +135,11 @@ const resetMouse = () => {
 }
 
 const moveSelected = (e: MouseEvent) => {
-  if (!selectedUnit.value) {
+  if (!selectedUnits.value.length) {
     return
   }
   const point = toWorld(e)
-  store.commit('game/moveTo', { unitId: selectedUnit.value.id, target: point, append: e.shiftKey })
+  store.commit('game/moveSelected', { target: point, append: e.shiftKey })
 }
 
 const clampCamera = () => {

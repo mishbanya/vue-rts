@@ -82,3 +82,54 @@ export function findRoute(state: NavigationState, unit: Unit, target: Point): Po
   }
   return null
 }
+
+export function findTargetPoints(state: NavigationState, units: Unit[], target: Point): Map<number, Point> {
+  const { width, height, cell } = state.map
+  const cols = width / cell
+  const rows = height / cell
+  const candidates: Point[] = [target]
+
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dy === 0) continue
+      candidates.push({ x: target.x + dx * cell, y: target.y + dy * cell })
+    }
+  }
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      candidates.push({
+        x: (col + 0.5) * cell - width / 2,
+        y: (row + 0.5) * cell - height / 2,
+      })
+    }
+  }
+
+  candidates.sort((a, b) =>
+    Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y),
+  )
+
+  const reserved: Array<{ position: Point; size: ObjectType }> = []
+  const result = new Map<number, Point>()
+  const sortedUnits = [...units].sort((a, b) =>
+    Math.hypot(a.position.x - target.x, a.position.y - target.y) -
+    Math.hypot(b.position.x - target.x, b.position.y - target.y),
+  )
+
+  for (const unit of sortedUnits) {
+    const size = UNIT_TYPES[unit.type]
+    const point = candidates.find(candidate =>
+      canPlace(state, candidate, size, size.terrain, unit.id) &&
+      !reserved.some(item =>
+        Math.abs(item.position.x - candidate.x) < (item.size.width + size.width) / 2 &&
+        Math.abs(item.position.y - candidate.y) < (item.size.height + size.height) / 2,
+      ),
+    )
+    if (point) {
+      reserved.push({ position: point, size })
+      result.set(unit.id, point)
+    }
+  }
+
+  return result
+}

@@ -3,7 +3,7 @@
       class="game-object"
       :class="{ selected }"
       :style="style"
-      @mousedown.left.stop="() => pushEmit()"/>
+      @mousedown.left.stop="(event) => pushEmit(event)"/>
 </template>
 
 <script setup lang="ts">
@@ -19,8 +19,8 @@ const props = defineProps<{
 }>()
 
 // событие для родителя (GameField): если на объект кликнули, его надо выбрать
-const emit = defineEmits<{ select: [] }>()
-const pushEmit = () => emit('select')
+const emit = defineEmits<{ select: [event: MouseEvent] }>()
+const pushEmit = (event: MouseEvent) => emit('select', event)
 
 // стили, которые зависят от данных объекта (координаты, размер, цвет), поэтому тут, а не в <style>
 // пересчитывается, когда объект двигается
