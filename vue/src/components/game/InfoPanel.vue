@@ -1,6 +1,13 @@
 <template>
   <div class="info-panel">
-    <template v-if="selected">
+    <template v-if="selectedUnits.length > 1">
+      <div class="name">Выбрано юнитов: {{ selectedUnits.length }}</div>
+      <div v-for="item in selectedUnits" :key="item.id">
+        {{ UNIT_TYPES[item.type].name }} #{{ item.id }} ({{ item.health }} / {{ UNIT_TYPES[item.type].maxHealth }})
+      </div>
+      <button @click="store.commit('game/destroySelectedUnit')">Самоуничтожение</button>
+    </template>
+    <template v-else-if="selected">
       <div class="name">{{ typeName }}</div>
       <div v-if="group" class="group">
         <span class="group-dot" :style="{ background: group.color }" />
@@ -29,6 +36,7 @@
     </template>
     <template v-else>
       <div>ЛКМ — выбрать</div>
+      <div>Shift + ЛКМ — добавить к выделению</div>
       <div>ПКМ — идти</div>
       <div>Курсор к краю экрана — камера</div>
       <div>Зажать колёсико — двигать камеру</div>
@@ -46,6 +54,7 @@ import type { StaticObject, Unit } from '@/game/types'
 const store = useStore()
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
+const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
 const typeName = computed(() => {
   if (unit.value) return UNIT_TYPES[unit.value.type].name
   if (selected.value) return OBJECT_TYPES[selected.value.type].name
