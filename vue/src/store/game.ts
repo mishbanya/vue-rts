@@ -1,5 +1,6 @@
 import {MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES, getGroup} from '@/game/config'
 import { clampToMap } from '@/game/coords'
+import { canPlace, canTravel, findRoute } from '@/game/navigation'
 import type {GameObject, MoveCommand, ObjectType, Point, StaticObject, Terrain, Unit, UnitType} from '@/game/types'
 
 interface BuildPlan {
@@ -11,14 +12,13 @@ function initialState() {
   return {
     map: {
       ...MAP,
-      terrain: Array.from(
-          { length: MAP.height / MAP.cell },
-          () => Array<Terrain>(MAP.width / MAP.cell).fill('land'),
-      ),
+      terrain: Array.from({ length: MAP.height / MAP.cell }, (_, row) =>
+          Array.from({ length: MAP.width / MAP.cell }, (_, col): Terrain =>
+              col >= 43 && col <= 48 && row >= 15 && row <= 24 ? 'water' : 'land')),
     },
     objects: structuredClone(START_OBJECTS),
     units: structuredClone(START_UNITS),
-    commands: {} as Partial<Record<number, MoveCommand>>,
+    commands: {} as Partial<Record<number, MoveCommand[]>>,
     selectedId: null as number | null,
     nextId: Math.max(...[...START_OBJECTS, ...START_UNITS].map(object => object.id)) + 1,
     buildPlan: null as BuildPlan | null,
@@ -26,44 +26,6 @@ function initialState() {
 }
 
 export type GameState = ReturnType<typeof initialState>
-
-function canPlace(
-    state: GameState,
-    position: Point,
-    size:ObjectType,
-    terrain: Terrain,
-): boolean {
-
-  const { map } = state
-  const left = position.x + map.width / 2 - size.width / 2
-  const right = left + size.width
-  const top = position.y + map.height / 2 - size.height / 2
-  const bottom = top + size.height
-
-  if (left < 0 || top < 0 || right > map.width || bottom > map.height) {
-    return false
-  }
-
-  for (let row = Math.floor(top / map.cell); row < Math.ceil(bottom / map.cell); row++) {
-    for (let col = Math.floor(left / map.cell); col < Math.ceil(right / map.cell); col++) {
-      if (map.terrain[row][col] !== terrain) return false
-    }
-  }
-
-  const overlaps = (object: GameObject, otherSize: ObjectType) =>
-      Math.abs(object.position.x - position.x) < (otherSize.width + size.width) / 2 &&
-      Math.abs(object.position.y - position.y) < (otherSize.height + size.height) / 2
-
-  const occupiedByObject = state.objects.some(object =>
-      overlaps(object, OBJECT_TYPES[object.type])
-  )
-
-  const occupiedByUnit = state.units.some(unit =>
-      overlaps(unit, UNIT_TYPES[unit.type])
-  )
-
-  return !occupiedByObject && !occupiedByUnit
-}
 
 function findSpawnPoint(state: GameState, building: StaticObject, unitType: UnitType) {
   const { cell } = state.map
@@ -103,7 +65,7 @@ export default {
   getters: {
     selectedUnit,
     selectedCommand(state: GameState) {
-      return state.selectedId === null ? undefined : state.commands[state.selectedId]
+      return state.selectedId === null ? undefined : state.commands[state.selectedId]?.[0]
     },
     selected(state: GameState) {
       return selectedUnit(state) ?? state.objects.find(object => object.id === state.selectedId)
@@ -118,10 +80,11 @@ export default {
       state.selectedId = id
       state.buildPlan = null
     },
-    moveTo(state: GameState, { unitId, target }: { unitId: number; target: Point }) {
+    moveTo(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
       const unit = state.units.find(unit => unit.id === unitId)
       if (unit) {
-        state.commands[unitId] = { type: 'move', target: clampToMap(target, state.map) }
+        const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
+        state.commands[unitId] = append ? [...(state.commands[unitId] ?? []), command] : [command]
       }
     },
     destroySelectedUnit(state:GameState) {
@@ -193,18 +156,31 @@ export default {
     },
     advanceFrame(state: GameState, secondsPassed: number) {
       for (const unit of state.units) {
-        const command = state.commands[unit.id]
+        const queue = state.commands[unit.id]
+        const command = queue?.[0]
         if (!command) continue
-        const dx = command.target.x - unit.position.x
-        const dy = command.target.y - unit.position.y
+        if (!command.route) command.route = findRoute(state, unit, command.target) ?? []
+        if (!command.route.length) { delete state.commands[unit.id]; continue }
+        const waypoint = command.route[0]
+        const dx = waypoint.x - unit.position.x
+        const dy = waypoint.y - unit.position.y
         const distance = Math.hypot(dx, dy)
         const step = UNIT_TYPES[unit.type].speedPxPerSecond * secondsPassed
-        if (distance <= step) {
-          unit.position = command.target
-          delete state.commands[unit.id]
-        } else {
-          unit.position.x += dx / distance * step
-          unit.position.y += dy / distance * step
+        const next = distance <= step || distance === 0 ? waypoint : {
+          x: unit.position.x + dx / distance * step,
+          y: unit.position.y + dy / distance * step,
+        }
+        if (!canTravel(state, unit.position, next, unit)) {
+          const route = findRoute(state, unit, command.target)
+          if (!route) delete state.commands[unit.id]
+          else command.route = route
+          continue
+        }
+        unit.position = { ...next }
+        if (distance <= step || distance === 0) command.route.shift()
+        if (!command.route.length) {
+          queue!.shift()
+          if (!queue!.length) delete state.commands[unit.id]
         }
       }
     },

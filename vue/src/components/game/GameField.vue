@@ -12,6 +12,8 @@
 
     <div class="world" :style="worldStyle">
       <div class="world-origin">
+        <div v-for="cell in waterCells" :key="cell.key" class="water-cell"
+             :style="{ left: cell.x + 'px', top: cell.y + 'px', width: game.map.cell + 'px', height: game.map.cell + 'px' }" />
         <GameObject
             v-for="o in game.objects"
             :key="o.id"
@@ -74,6 +76,12 @@ const worldStyle = computed(() => ({
 }))
 
 const command = computed<MoveCommand | undefined>(() => store.getters['game/selectedCommand'])
+const waterCells = computed(() => game.value.map.terrain.flatMap((row, rowIndex) =>
+  row.flatMap((terrain, colIndex) => terrain === 'water' ? [{
+    key: `${rowIndex}-${colIndex}`,
+    x: colIndex * game.value.map.cell - game.value.map.width / 2,
+    y: rowIndex * game.value.map.cell - game.value.map.height / 2,
+  }] : [])))
 
 const offsetFromCenter = (e: MouseEvent): Point => {
   const rect = screenView.value!.getBoundingClientRect()
@@ -130,7 +138,7 @@ const moveSelected = (e: MouseEvent) => {
     return
   }
   const point = toWorld(e)
-  store.commit('game/moveTo', { unitId: selectedUnit.value.id, target: point })
+  store.commit('game/moveTo', { unitId: selectedUnit.value.id, target: point, append: e.shiftKey })
 }
 
 const clampCamera = () => {
@@ -253,6 +261,12 @@ onUnmounted(() => {
   position: absolute;
   left: 50%;
   top: 50%;
+}
+.water-cell {
+  position: absolute;
+  background: #256d9d;
+  box-shadow: inset 0 0 0 1px #5bb4df;
+  pointer-events: none;
 }
 
 .unit {

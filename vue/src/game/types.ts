@@ -51,6 +51,7 @@ export interface Unit extends GameObject {
 export interface MoveCommand {
   type: 'move'
   target: Point
+  route?: Point[]
 }
 
 export type Terrain = 'land' | 'water'

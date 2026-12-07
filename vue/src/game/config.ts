@@ -29,6 +29,7 @@ export const OBJECT_TYPES: Record<string, ObjectType> = {
 export const UNIT_TYPES: Record<string, UnitType> = {
   worker: { name: 'Рабочий', width: 24, height: 24, color: '#0000ff', speedPxPerSecond: 80, maxHealth: 80, damage: 5, attackSpeed: 5, terrain: 'land' },
   warrior: { name: 'Воин', width: 32, height: 32, color: '#ff0000', speedPxPerSecond: 150, maxHealth: 150, damage: 20, attackSpeed: 10, terrain: 'land' },
+  boat: { name: 'Лодка', width: 30, height: 30, color: '#38bdf8', speedPxPerSecond: 110, maxHealth: 100, damage: 8, attackSpeed: 6, terrain: 'water' },
 }
 
 export const START_OBJECTS: StaticObject[] = [
@@ -46,4 +47,5 @@ export const START_UNITS: Unit[] = [
   { id: 8, type: 'worker', groupId: 2, health: UNIT_TYPES.worker.maxHealth, position: { x: 60, y: 40 } },
   { id: 10, type: 'warrior', groupId: 2, health: UNIT_TYPES.warrior.maxHealth, position: { x: 50, y: 80 } },
   { id: 11, type: 'warrior', groupId: 2, health: UNIT_TYPES.warrior.maxHealth,  position: { x: 100, y: 100 } },
+  { id: 12, type: 'boat', groupId: 3, health: UNIT_TYPES.boat.maxHealth, position: { x: 700, y: 0 } },
 ]
