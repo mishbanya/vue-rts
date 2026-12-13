@@ -1,22 +1,13 @@
 <template>
   <section aria-labelledby="build-panel-title">
     <h2 id="build-panel-title">Строительство</h2>
-    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="startBuilding">
+    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="store.dispatch('game/startBuilding', { type: buildingType, groupId: game.playerId })">
       <label>Здание
         <select v-model="buildingType">
           <option v-for="[key, type] in buildings" :key="key" :value="key">{{ type.name }}</option>
         </select>
       </label>
-      <label>Группа
-        <select v-model="groupId">
-          <option
-              v-for="group in game.nations"
-              :key="group.id"
-              :value="group.id">
-            {{ group.name }}
-          </option>
-        </select>
-      </label>
+      <span>{{ store.getters['game/group'](game.playerId)?.name }}</span>
       <button type="submit">Строить</button>
     </form>
     <template v-else>
@@ -28,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useStore } from 'vuex'
 import { OBJECT_TYPES } from '@/game/config'
 import type { GameState } from '@/store/game'
@@ -37,9 +28,6 @@ const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
 const buildings = Object.entries(OBJECT_TYPES).filter(([, type]) => type.spawnTypes)
 const buildingType = ref(buildings[0][0])
-const groupId = ref(game.value.playerId)
-watch(() => game.value.nations, () => { groupId.value = game.value.playerId })
-const startBuilding = () => store.dispatch('game/startBuilding', { type: buildingType.value, groupId: groupId.value })
 </script>
 
 <style scoped>

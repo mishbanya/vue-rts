@@ -34,7 +34,7 @@ function initialState(scenario: Scenario = standardScenario) {
 export type GameState = ReturnType<typeof initialState>
 
 const selectedUnits = (state: GameState) =>
-  state.units.filter(unit => state.selectedIds.includes(unit.id))
+  state.units.filter(unit => unit.groupId === state.playerId && state.selectedIds.includes(unit.id))
 
 const selectedUnit = (state: GameState) =>
   state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
@@ -83,6 +83,8 @@ export default {
   mutations: {
     RESTORE_MATCH(state: GameState, saved: GameState) {
       Object.assign(state, saved)
+      state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.playerId))
+      if (state.buildPlan?.groupId !== state.playerId) state.buildPlan = null
     },
     RESET(state: GameState, scenario?: Scenario) {
       Object.assign(state, initialState(scenario))
@@ -100,7 +102,7 @@ export default {
       }
 
       const unit = state.units.find(item => item.id === id)
-      if (unit) {
+      if (unit?.groupId === state.playerId) {
         if (append) {
           if (!state.selectedIds.includes(id)) {
             state.selectedIds.push(id)
@@ -120,7 +122,7 @@ export default {
     },
     MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
       const unit = state.units.find(unit => unit.id === unitId)
-      if (unit) {
+      if (unit?.groupId === state.playerId) {
         const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
         enqueue(state, unitId, command, append)
       }
@@ -141,7 +143,7 @@ export default {
     SPAWN_UNIT(state: GameState, type: string) {
       const building = state.objects.find(object => object.id === state.selectedId)
 
-      if (!building || building.groupId === undefined) return
+      if (!building || building.groupId !== state.playerId) return
       if (!OBJECT_TYPES[building.type].spawnTypes?.includes(type)) return
 
       const unitType = UNIT_TYPES[type]
@@ -163,7 +165,7 @@ export default {
       if (!OBJECT_TYPES[plan.type]?.spawnTypes)
         return
 
-      if (!state.nations.some(group => group.id === plan.groupId))
+      if (plan.groupId !== state.playerId)
         return
 
       state.selectedId = null
@@ -173,7 +175,7 @@ export default {
 
     PLACE_BUILDING(state: GameState, point: Point) {
       const plan = state.buildPlan
-      if (!plan)
+      if (!plan || plan.groupId !== state.playerId)
         return
 
       const { position, size, valid } = buildingPlacement(state, plan.type, point)

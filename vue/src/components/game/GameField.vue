@@ -31,7 +31,7 @@
             :object="u"
             @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
-            :selected="game.selectedIds.includes(u.id)"
+            :selected="game.selectedId === u.id || game.selectedIds.includes(u.id)"
             :group-color="store.getters['game/group'](u.groupId)?.color"
             @select="(event) => select(u.id, event.shiftKey)"/>
 

@@ -24,9 +24,9 @@
         <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
       </template>
-      <button v-if="unit" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
+      <button v-if="unit && owned" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
       <button
-          v-for="type in selectedType?.spawnTypes"
+          v-for="type in owned ? selectedType?.spawnTypes : []"
           :key="type"
           type="button"
           @click="store.dispatch('game/spawnUnit', type)"
@@ -53,6 +53,7 @@ import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
+const owned = computed(() => selected.value?.groupId === store.state.game.playerId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
 const typeName = computed(() => {
