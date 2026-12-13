@@ -10,7 +10,7 @@
       <label>Группа
         <select v-model="groupId">
           <option
-              v-for="group in GROUPS"
+              v-for="group in game.nations"
               :key="group.id"
               :value="group.id">
             {{ group.name }}
@@ -20,7 +20,7 @@
       <button type="submit">Строить</button>
     </form>
     <template v-else>
-      <div>{{ OBJECT_TYPES[game.buildPlan.type].name }} · {{ getGroup(game.buildPlan.groupId)?.name }}</div>
+      <div>{{ OBJECT_TYPES[game.buildPlan.type].name }} · {{ store.getters['game/group'](game.buildPlan.groupId)?.name }}</div>
       <div>ЛКМ по карте — выбрать начальную клетку основания.</div>
       <button type="button" @click="store.dispatch('game/select', null)">Отмена</button>
     </template>
@@ -28,16 +28,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useStore } from 'vuex'
-import { GROUPS, OBJECT_TYPES, getGroup } from '@/game/config'
+import { OBJECT_TYPES } from '@/game/config'
 import type { GameState } from '@/store/game'
 
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
 const buildings = Object.entries(OBJECT_TYPES).filter(([, type]) => type.spawnTypes)
 const buildingType = ref(buildings[0][0])
-const groupId = ref<number>(GROUPS[0].id)
+const groupId = ref(game.value.playerId)
+watch(() => game.value.nations, () => { groupId.value = game.value.playerId })
 const startBuilding = () => store.dispatch('game/startBuilding', { type: buildingType.value, groupId: groupId.value })
 </script>
 

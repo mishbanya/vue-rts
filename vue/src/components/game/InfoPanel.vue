@@ -48,7 +48,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useStore } from 'vuex'
-import {getGroup, OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
+import {OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
 import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
@@ -59,7 +59,7 @@ const typeName = computed(() => {
   if (unit.value) return UNIT_TYPES[unit.value.type].name
   if (selected.value) return OBJECT_TYPES[selected.value.type].name
 })
-const group = computed(() => getGroup(selected.value?.groupId))
+const group = computed(() => store.getters['game/group'](selected.value?.groupId))
 const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speedPxPerSecond)
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']

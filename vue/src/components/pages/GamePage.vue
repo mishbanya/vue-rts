@@ -1,18 +1,19 @@
 <template>
   <div class="game-page">
     <GameField />
-    <BuildPanel class="panel panel--top" />
+    <div class="panel panel--top">
+      <MatchPanel />
+      <BuildPanel />
+    </div>
     <InfoPanel class="panel panel--bottom" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { useStore } from 'vuex'
+import MatchPanel from '../game/MatchPanel.vue'
 import GameField from '../game/GameField.vue'
 import BuildPanel from '../game/BuildPanel.vue'
 import InfoPanel from '../game/InfoPanel.vue'
-
-useStore().dispatch('game/reset')
 </script>
 
 <style scoped>

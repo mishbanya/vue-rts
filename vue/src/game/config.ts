@@ -9,9 +9,6 @@ export const GROUPS: GroupInfo[] = [
   {id: 3, name: 'Группа 3', color: '#00ff48'}
 ]
 
-export const getGroup = (id?: number) =>
-    GROUPS.find(group => group.id === id)
-
 // edgePx - зона у края экрана, где камера начинает двигаться
 export const CAMERA = {
   speedPxPerSecond: 500,

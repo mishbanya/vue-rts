@@ -21,7 +21,7 @@
             @contextmenu.prevent.stop="orderAtObject($event, o)"
             :type="OBJECT_TYPES[o.type]"
             :selected="o.id === game.selectedId"
-            :group-color="getGroup(o.groupId)?.color"
+            :group-color="store.getters['game/group'](o.groupId)?.color"
             @select="select(o.id)"/>
 
         <GameObject
@@ -32,7 +32,7 @@
             @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
             :selected="game.selectedIds.includes(u.id)"
-            :group-color="getGroup(u.groupId)?.color"
+            :group-color="store.getters['game/group'](u.groupId)?.color"
             @select="(event) => select(u.id, event.shiftKey)"/>
 
         <div v-if="preview" class="placement-preview" :class="{ blocked: !preview.valid }"
@@ -52,7 +52,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
-import { CAMERA, OBJECT_TYPES, UNIT_TYPES, getGroup } from '@/game/config'
+import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
 import type { GameObject as Entity, MoveCommand, Point, Unit } from '@/game/types'

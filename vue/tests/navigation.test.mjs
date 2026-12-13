@@ -13,6 +13,24 @@ const game = (await load('store/game.ts')).default
 const map = () => ({ width: 500, height: 500, cell: 50, terrain: Array.from({ length: 10 }, () => Array(10).fill('land')) })
 const worker = (id, x, y) => ({ id, type: 'worker', position: { x, y }, groupId: 1, health: 80 })
 
+test('starting a scenario copies the setup and clears the previous session', async () => {
+  const { createScenario } = await load('game/scenario.ts')
+  const scenario = createScenario('islands', 12)
+  scenario.playerId = 3
+  scenario.balances[3].gold = 70
+  scenario.victory = { mode: 'economy', gold: 250 }
+  const state = game.state()
+  state.commands[7] = [{ type: 'move', target: { x: 0, y: 0 } }]
+  state.visibility[1] = { explored: [1], visible: [] }
+  state.statistics[1] = { unitsDestroyed: 1 }
+  game.mutations.RESET(state, scenario)
+  assert.deepEqual([state.map.width, state.map.height, state.playerId, state.nextId], [600, 600, 3, 1])
+  assert.deepEqual([state.commands, state.visibility, state.statistics], [{}, {}, {}])
+  assert.deepEqual(state.victory, scenario.victory)
+  state.balances[3].gold++
+  assert.equal(scenario.balances[3].gold, 70)
+})
+
 test('terrain blocks an entire movement segment and a fully blocked crossing', () => {
   const state = { map: map(), objects: [], units: [worker(1, -150, 0)] }
   for (const row of state.map.terrain) row[5] = 'water'
