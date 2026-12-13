@@ -24,9 +24,9 @@
         <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
       </template>
-      <button v-if="unit" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
+      <button v-if="unit && owned" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
       <button
-          v-for="type in selectedType?.spawnTypes"
+          v-for="type in owned ? selectedType?.spawnTypes : []"
           :key="type"
           type="button"
           @click="store.dispatch('game/spawnUnit', type)"
@@ -48,18 +48,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useStore } from 'vuex'
-import {getGroup, OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
+import {OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
 import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
+const owned = computed(() => selected.value?.groupId === store.state.game.playerId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
 const typeName = computed(() => {
   if (unit.value) return UNIT_TYPES[unit.value.type].name
   if (selected.value) return OBJECT_TYPES[selected.value.type].name
 })
-const group = computed(() => getGroup(selected.value?.groupId))
+const group = computed(() => store.getters['game/group'](selected.value?.groupId))
 const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speedPxPerSecond)
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']

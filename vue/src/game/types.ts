@@ -10,6 +10,7 @@ export interface GroupInfo {
 }
 
 export interface ObjectType {
+  resource?: 'wood' | 'stone' | 'ore' | 'gold'
   name: string
   width: number
   height: number
@@ -38,6 +39,7 @@ export interface GameObject {
 
 // статичный объект на карте
 export interface StaticObject extends GameObject {
+  stock?: number
   type: string // из OBJECT_TYPES
   health?: number
 }

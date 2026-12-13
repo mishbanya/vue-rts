@@ -1,30 +1,32 @@
 import type { Commit } from 'vuex'
 import { buildingPlacement, findSpawnPoint } from '@/game/placement'
 import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
-import {MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES, getGroup} from '@/game/config'
+import { loadMatch, saveMatch } from '@/game/saves'
+import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
+import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
 import { findTargetPoints } from '@/game/navigation'
-import type {UnitCommand, MoveCommand, Point, Terrain, Unit} from '@/game/types'
+import type {UnitCommand, MoveCommand, Point} from '@/game/types'
 
 interface BuildPlan {
   type: string
   groupId: number
 }
 
-function initialState() {
+function initialState(scenario: Scenario = standardScenario) {
   return {
-    map: {
-      ...MAP,
-      terrain: Array.from({ length: MAP.height / MAP.cell }, (_, row) =>
-          Array.from({ length: MAP.width / MAP.cell }, (_, col): Terrain =>
-              col >= 43 && col <= 48 && row >= 15 && row <= 24 ? 'water' : 'land')),
-    },
-    objects: structuredClone(START_OBJECTS),
-    units: structuredClone(START_UNITS),
+    ...JSON.parse(JSON.stringify(scenario)) as Scenario,
+    relations: Object.fromEntries(scenario.nations.map(nation => [nation.id,
+      Object.fromEntries(scenario.nations.filter(other => other.id !== nation.id).map(other => [other.id, 'enemy' as 'enemy' | 'ally'])),
+    ])),
+    visibility: {} as Record<number, { explored: number[]; visible: number[] }>,
+    statistics: {} as Record<number, { collected: Scenario['balances'][number]; unitsDestroyed: number; buildingsDestroyed: number }>,
+    status: 'running' as 'running' | 'paused' | 'finished',
+    winnerId: null as number | null,
     commands: {} as Partial<Record<number, UnitCommand[]>>,
     selectedId: null as number | null,
     selectedIds: [] as number[],
-    nextId: Math.max(...[...START_OBJECTS, ...START_UNITS].map(object => object.id)) + 1,
+    nextId: nextEntityId(scenario),
     buildPlan: null as BuildPlan | null,
   }
 }
@@ -32,7 +34,7 @@ function initialState() {
 export type GameState = ReturnType<typeof initialState>
 
 const selectedUnits = (state: GameState) =>
-  state.units.filter(unit => state.selectedIds.includes(unit.id))
+  state.units.filter(unit => unit.groupId === state.playerId && state.selectedIds.includes(unit.id))
 
 const selectedUnit = (state: GameState) =>
   state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
@@ -44,6 +46,7 @@ export default {
   namespaced: true,
   state: initialState,
   getters: {
+    group: (state: GameState) => (id?: number) => state.nations.find(nation => nation.id === id),
     selectedUnit,
     selectedUnits,
     selectedCommand(state: GameState) {
@@ -59,7 +62,14 @@ export default {
     },
   },
   actions: {
+    saveMatch({ state }: { state: GameState }, slot: number) {
+      saveMatch(slot, state)
+    },
+    loadMatch({ commit }: { commit: Commit }, slot: number) {
+      commit('RESTORE_MATCH', loadMatch(slot))
+    },
     reset: commitAction('RESET'),
+    startScenario: commitAction('RESET'),
     select: commitAction('SELECT'),
     moveTo: commitAction('MOVE_TO'),
     moveSelected: commitAction('MOVE_SELECTED'),
@@ -71,8 +81,13 @@ export default {
     advanceFrame: commitAction('ADVANCE_FRAME'),
   },
   mutations: {
-    RESET(state: GameState) {
-      Object.assign(state, initialState())
+    RESTORE_MATCH(state: GameState, saved: GameState) {
+      Object.assign(state, saved)
+      state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.playerId))
+      if (state.buildPlan?.groupId !== state.playerId) state.buildPlan = null
+    },
+    RESET(state: GameState, scenario?: Scenario) {
+      Object.assign(state, initialState(scenario))
     },
 
     SELECT(state: GameState, payload: number | null | { id: number | null; append?: boolean }) {
@@ -87,7 +102,7 @@ export default {
       }
 
       const unit = state.units.find(item => item.id === id)
-      if (unit) {
+      if (unit?.groupId === state.playerId) {
         if (append) {
           if (!state.selectedIds.includes(id)) {
             state.selectedIds.push(id)
@@ -107,7 +122,7 @@ export default {
     },
     MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
       const unit = state.units.find(unit => unit.id === unitId)
-      if (unit) {
+      if (unit?.groupId === state.playerId) {
         const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
         enqueue(state, unitId, command, append)
       }
@@ -128,7 +143,7 @@ export default {
     SPAWN_UNIT(state: GameState, type: string) {
       const building = state.objects.find(object => object.id === state.selectedId)
 
-      if (!building || building.groupId === undefined) return
+      if (!building || building.groupId !== state.playerId) return
       if (!OBJECT_TYPES[building.type].spawnTypes?.includes(type)) return
 
       const unitType = UNIT_TYPES[type]
@@ -150,7 +165,7 @@ export default {
       if (!OBJECT_TYPES[plan.type]?.spawnTypes)
         return
 
-      if (!getGroup(plan.groupId))
+      if (plan.groupId !== state.playerId)
         return
 
       state.selectedId = null
@@ -160,7 +175,7 @@ export default {
 
     PLACE_BUILDING(state: GameState, point: Point) {
       const plan = state.buildPlan
-      if (!plan)
+      if (!plan || plan.groupId !== state.playerId)
         return
 
       const { position, size, valid } = buildingPlacement(state, plan.type, point)
@@ -185,6 +200,8 @@ export default {
         if (unit.groupId !== target.groupId) enqueue(state, unit.id, { type: 'attack', targetId }, append)
       }
     },
-    ADVANCE_FRAME: advanceFrame,
+    ADVANCE_FRAME(state: GameState, seconds: number) {
+      if (state.status === 'running') advanceFrame(state, seconds)
+    },
   },
 }

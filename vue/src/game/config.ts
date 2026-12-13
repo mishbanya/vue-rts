@@ -9,9 +9,6 @@ export const GROUPS: GroupInfo[] = [
   {id: 3, name: 'Группа 3', color: '#00ff48'}
 ]
 
-export const getGroup = (id?: number) =>
-    GROUPS.find(group => group.id === id)
-
 // edgePx - зона у края экрана, где камера начинает двигаться
 export const CAMERA = {
   speedPxPerSecond: 500,
@@ -21,6 +18,12 @@ export const CAMERA = {
 }
 
 export const OBJECT_TYPES: Record<string, ObjectType> = {
+  warehouse: { name: 'Склад', width: 100, height: 100, color: '#926239', maxHealth: 350 },
+  market: { name: 'Рынок', width: 100, height: 100, color: '#ac5840', maxHealth: 350 },
+  forest: { name: 'Лес', width: 50, height: 50, color: '#296044', resource: 'wood' },
+  stone: { name: 'Камень', width: 50, height: 50, color: '#707781', resource: 'stone' },
+  ore: { name: 'Руда', width: 50, height: 50, color: '#854c39', resource: 'ore' },
+  gold: { name: 'Золото', width: 50, height: 50, color: '#c69a2b', resource: 'gold' },
   house: { name: 'Дом', width: 100, height: 70, color: '#a16207', maxHealth: 300, spawnTypes: ['worker'] },
   tree: { name: 'Дерево', width: 30, height: 80, color: '#00ff00' },
   castle: { name: 'Замок', width: 200, height: 160, color: '#6b7280', maxHealth: 1000, spawnTypes: ['warrior'] },
