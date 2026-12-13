@@ -18,6 +18,7 @@
             v-for="o in game.objects"
             :key="o.id"
             :object="o"
+            @contextmenu.prevent.stop="orderAtObject($event, o)"
             :type="OBJECT_TYPES[o.type]"
             :selected="o.id === game.selectedId"
             :group-color="getGroup(o.groupId)?.color"
@@ -28,11 +29,14 @@
             :key="u.id"
             class="unit"
             :object="u"
+            @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
             :selected="game.selectedIds.includes(u.id)"
             :group-color="getGroup(u.groupId)?.color"
             @select="(event) => select(u.id, event.shiftKey)"/>
 
+        <div v-if="preview" class="placement-preview" :class="{ blocked: !preview.valid }"
+             :style="preview.style" />
         <div
             v-for="(cmd, index) in commands"
             :key="index"
@@ -49,8 +53,9 @@ import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
 import { CAMERA, OBJECT_TYPES, UNIT_TYPES, getGroup } from '@/game/config'
+import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
-import type { MoveCommand, Point, Unit } from '@/game/types'
+import type { GameObject as Entity, MoveCommand, Point, Unit } from '@/game/types'
 
 // перетаскивание камеры средней кнопкой мыши
 // dragLast - позиция мыши, до которой камера уже сдвинута, dragCurrent - последняя позиция мыши
@@ -62,11 +67,11 @@ let dragCurrent: Point = { x: 0, y: 0 }
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
-const select = (id: number | null, append = false) => store.commit('game/select', { id, append })
+const select = (id: number | null, append = false) => store.dispatch('game/select', { id, append })
 const screenView = ref<HTMLElement | null>(null)
 const camera = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
-const mouse = { x: 0, y: 0, inside: false }
+const mouse = reactive({ x: 0, y: 0, inside: false })
 // стили карты: размер, шаг сетки и сдвиг под камеру
 // translate ставит точку camera в центр экрана: если камера едет вправо, то карта уезжает влево
 const worldStyle = computed(() => ({
@@ -100,9 +105,34 @@ const toWorld = (e: MouseEvent): Point => {
   })
 }
 
+const preview = computed(() => {
+  const plan = game.value.buildPlan
+  const view = screenView.value
+  if (!view || !plan || !mouse.inside) return
+  const point = toWorldPoint({
+    x: (mouse.x - view.clientWidth / 2) / zoom.value + camera.x,
+    y: (mouse.y - view.clientHeight / 2) / zoom.value + camera.y,
+  })
+  const { position, size, valid } = buildingPlacement(game.value, plan.type, point)
+  return { valid, style: {
+    left: position.x - size.width / 2 + 'px',
+    top: position.y - size.height / 2 + 'px',
+    width: size.width + 'px',
+    height: size.height + 'px',
+  } }
+})
+
+const orderAtObject = (event: MouseEvent, target: Entity) => {
+  if (target.groupId !== undefined && selectedUnits.value.some(unit => unit.groupId !== target.groupId)) {
+    store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
+  } else {
+    moveSelected(event)
+  }
+}
+
 const onMapPress = (e: MouseEvent) => {
   if (game.value.buildPlan) {
-    store.commit('game/placeBuilding', toWorld(e))
+    store.dispatch('game/placeBuilding', toWorld(e))
   } else {
     select(null)
   }
@@ -139,7 +169,7 @@ const moveSelected = (e: MouseEvent) => {
     return
   }
   const point = toWorld(e)
-  store.commit('game/moveSelected', { target: point, append: e.shiftKey })
+  store.dispatch('game/moveSelected', { target: point, append: e.shiftKey })
 }
 
 const clampCamera = () => {
@@ -217,7 +247,7 @@ const tick = (time: number) => {
 
   dragCamera()
   moveCamera(secondsPassed)
-  store.commit('game/advanceFrame', secondsPassed)
+  store.dispatch('game/advanceFrame', secondsPassed)
 
   frameId = requestAnimationFrame(tick)
 }
@@ -272,6 +302,19 @@ onUnmounted(() => {
 
 .unit {
   border-radius: 50%;
+}
+
+.placement-preview {
+  position: absolute;
+  pointer-events: none;
+  border: 3px solid #82ff93;
+  background: rgb(66 225 90 / 25%);
+  z-index: 1;
+}
+
+.placement-preview.blocked {
+  border: 3px dashed #ff7676;
+  background: rgb(255 60 60 / 25%);
 }
 
 .target-mark {

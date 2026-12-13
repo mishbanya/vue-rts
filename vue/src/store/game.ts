@@ -1,7 +1,10 @@
+import type { Commit } from 'vuex'
+import { buildingPlacement, findSpawnPoint } from '@/game/placement'
+import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
 import {MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES, getGroup} from '@/game/config'
 import { clampToMap } from '@/game/coords'
-import { canPlace, canTravel, findRoute, findTargetPoints } from '@/game/navigation'
-import type {GameObject, MoveCommand, ObjectType, Point, StaticObject, Terrain, Unit, UnitType} from '@/game/types'
+import { findTargetPoints } from '@/game/navigation'
+import type {UnitCommand, MoveCommand, Point, Terrain, Unit} from '@/game/types'
 
 interface BuildPlan {
   type: string
@@ -18,7 +21,7 @@ function initialState() {
     },
     objects: structuredClone(START_OBJECTS),
     units: structuredClone(START_UNITS),
-    commands: {} as Partial<Record<number, MoveCommand[]>>,
+    commands: {} as Partial<Record<number, UnitCommand[]>>,
     selectedId: null as number | null,
     selectedIds: [] as number[],
     nextId: Math.max(...[...START_OBJECTS, ...START_UNITS].map(object => object.id)) + 1,
@@ -28,46 +31,14 @@ function initialState() {
 
 export type GameState = ReturnType<typeof initialState>
 
-function findSpawnPoint(state: GameState, building: StaticObject, unitType: UnitType) {
-  const { cell } = state.map
-  const size = OBJECT_TYPES[building.type]
-  const left = building.position.x - size.width / 2
-  const top = building.position.y - size.height / 2
-  const cols = Math.ceil(size.width / cell)
-  const rows = Math.ceil(size.height / cell)
-  for (let row = -1; row <= rows; row++) {
-    for (let col = -1; col <= cols; col++) {
-      if (row >= 0 && row < rows && col >= 0 && col < cols) continue
-
-      const position = {
-        x: col === cols ? left + size.width + cell / 2 : left + (col + 0.5) * cell,
-        y: row === rows ? top + size.height + cell / 2 : top + (row + 0.5) * cell,
-      }
-
-      if (canPlace(state, position, unitType, unitType.terrain)) {
-        return position
-      }
-    }
-  }
-}
-
-function createUnit(unit: Unit): Unit {
-  return {
-    ...unit,
-    position: { ...unit.position },
-  }
-}
-
 const selectedUnits = (state: GameState) =>
   state.units.filter(unit => state.selectedIds.includes(unit.id))
 
 const selectedUnit = (state: GameState) =>
   state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
 
-const stationaryState = (state: GameState, unitId: number) => ({
-  ...state,
-  units: state.units.filter(item => item.id === unitId || !state.commands[item.id]?.length),
-})
+const commitAction = (mutation: string) => ({ commit }: { commit: Commit }, payload?: unknown) =>
+  commit(mutation, payload)
 
 export default {
   namespaced: true,
@@ -81,18 +52,30 @@ export default {
     selectedCommands(state: GameState) {
       return state.selectedIds
         .map(id => state.commands[id]?.[0])
-        .filter((command): command is MoveCommand => Boolean(command))
+        .filter((command): command is MoveCommand => command?.type === 'move')
     },
     selected(state: GameState) {
       return selectedUnit(state) ?? state.objects.find(object => object.id === state.selectedId)
     },
   },
+  actions: {
+    reset: commitAction('RESET'),
+    select: commitAction('SELECT'),
+    moveTo: commitAction('MOVE_TO'),
+    moveSelected: commitAction('MOVE_SELECTED'),
+    destroySelectedUnit: commitAction('DESTROY_SELECTED_UNIT'),
+    spawnUnit: commitAction('SPAWN_UNIT'),
+    startBuilding: commitAction('START_BUILDING'),
+    placeBuilding: commitAction('PLACE_BUILDING'),
+    attackSelected: commitAction('ATTACK_SELECTED'),
+    advanceFrame: commitAction('ADVANCE_FRAME'),
+  },
   mutations: {
-    reset(state: GameState) {
+    RESET(state: GameState) {
       Object.assign(state, initialState())
     },
 
-    select(state: GameState, payload: number | null | { id: number | null; append?: boolean }) {
+    SELECT(state: GameState, payload: number | null | { id: number | null; append?: boolean }) {
       const id = typeof payload === 'object' && payload !== null ? payload.id : payload
       const append = typeof payload === 'object' && payload !== null ? Boolean(payload.append) : false
       state.buildPlan = null
@@ -122,43 +105,27 @@ export default {
         state.selectedIds = []
       }
     },
-    moveTo(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
+    MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
       const unit = state.units.find(unit => unit.id === unitId)
       if (unit) {
         const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
-        state.commands[unitId] = append ? [...(state.commands[unitId] ?? []), command] : [command]
+        enqueue(state, unitId, command, append)
       }
     },
-    moveSelected(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
-      const ids = state.selectedIds.length
-        ? state.selectedIds
-        : state.selectedId !== null
-          ? [state.selectedId]
-          : []
-      const units = state.units.filter(unit => ids.includes(unit.id))
+    MOVE_SELECTED(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
+      const units = selectedUnits(state)
       const targets = findTargetPoints(state, units, clampToMap(target, state.map))
       for (const unit of units) {
         const unitTarget = targets.get(unit.id)
         if (!unitTarget) continue
         const command: MoveCommand = { type: 'move', target: unitTarget }
-        state.commands[unit.id] = append ? [...(state.commands[unit.id] ?? []), command] : [command]
+        enqueue(state, unit.id, command, append)
       }
     },
-    destroySelectedUnit(state:GameState) {
-      const ids = state.selectedIds.length
-        ? [...state.selectedIds]
-        : state.selectedId !== null
-          ? [state.selectedId]
-          : []
-      if (!ids.length) return
-      state.units = state.units.filter(unit => !ids.includes(unit.id))
-      for (const id of ids) {
-        delete state.commands[id]
-      }
-      state.selectedId = null
-      state.selectedIds = []
+    DESTROY_SELECTED_UNIT(state:GameState) {
+      for (const unit of selectedUnits(state)) removeEntity(state, unit.id)
     },
-    spawnUnit(state: GameState, type: string) {
+    SPAWN_UNIT(state: GameState, type: string) {
       const building = state.objects.find(object => object.id === state.selectedId)
 
       if (!building || building.groupId === undefined) return
@@ -171,15 +138,15 @@ export default {
         return
       }
 
-      state.units.push(createUnit({
+      state.units.push({
         id: state.nextId++,
         type,
         position,
         groupId: building.groupId,
         health: unitType.maxHealth,
-      }))
+      })
     },
-    startBuilding(state: GameState, plan: BuildPlan) {
+    START_BUILDING(state: GameState, plan: BuildPlan) {
       if (!OBJECT_TYPES[plan.type]?.spawnTypes)
         return
 
@@ -191,22 +158,13 @@ export default {
       state.buildPlan = plan
     },
 
-    placeBuilding(state: GameState, point: Point) {
+    PLACE_BUILDING(state: GameState, point: Point) {
       const plan = state.buildPlan
       if (!plan)
         return
 
-      const size = OBJECT_TYPES[plan.type]
-      const { width, height, cell } = state.map
-      const col = Math.floor((point.x + width / 2) / cell)
-      const row = Math.floor((point.y + height / 2) / cell)
-      const position = {
-        x: col * cell - width / 2 + size.width / 2,
-        y: row * cell - height / 2 + size.height / 2,
-      }
-
-      if (!canPlace(state, position, size, 'land'))
-        return
+      const { position, size, valid } = buildingPlacement(state, plan.type, point)
+      if (!valid) return
 
       const building = {
         id: state.nextId++,
@@ -220,39 +178,13 @@ export default {
       state.selectedIds = []
       state.buildPlan = null
     },
-    advanceFrame(state: GameState, secondsPassed: number) {
-      for (const unit of state.units) {
-        const queue = state.commands[unit.id]
-        const command = queue?.[0]
-        if (!command) continue
-        if (!command.route) command.route = findRoute(state, unit, command.target) ?? []
-        if (!command.route.length) {
-          if (!findRoute(stationaryState(state, unit.id), unit, command.target)) delete state.commands[unit.id]
-          else delete command.route
-          continue
-        }
-        const waypoint = command.route[0]
-        const dx = waypoint.x - unit.position.x
-        const dy = waypoint.y - unit.position.y
-        const distance = Math.hypot(dx, dy)
-        const step = UNIT_TYPES[unit.type].speedPxPerSecond * secondsPassed
-        const next = distance <= step || distance === 0 ? waypoint : {
-          x: unit.position.x + dx / distance * step,
-          y: unit.position.y + dy / distance * step,
-        }
-        if (!canTravel(state, unit.position, next, unit)) {
-          const route = findRoute(state, unit, command.target)
-          if (route) command.route = route
-          else if (!findRoute(stationaryState(state, unit.id), unit, command.target)) delete state.commands[unit.id]
-          continue
-        }
-        unit.position = { ...next }
-        if (distance <= step || distance === 0) command.route.shift()
-        if (!command.route.length) {
-          queue!.shift()
-          if (!queue!.length) delete state.commands[unit.id]
-        }
+    ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
+      const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
+      if (target?.health === undefined || target.groupId === undefined) return
+      for (const unit of selectedUnits(state)) {
+        if (unit.groupId !== target.groupId) enqueue(state, unit.id, { type: 'attack', targetId }, append)
       }
     },
+    ADVANCE_FRAME: advanceFrame,
   },
 }

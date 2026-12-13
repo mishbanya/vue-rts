@@ -1,11 +1,11 @@
 <template>
-  <div class="info-panel">
+  <div>
     <template v-if="selectedUnits.length > 1">
       <div class="name">Выбрано юнитов: {{ selectedUnits.length }}</div>
       <div v-for="item in selectedUnits" :key="item.id">
         {{ UNIT_TYPES[item.type].name }} #{{ item.id }} ({{ item.health }} / {{ UNIT_TYPES[item.type].maxHealth }})
       </div>
-      <button @click="store.commit('game/destroySelectedUnit')">Самоуничтожение</button>
+      <button @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
     </template>
     <template v-else-if="selected">
       <div class="name">{{ typeName }}</div>
@@ -21,15 +21,15 @@
       <template v-if="unit">
         <div>Урон: {{ unitType?.damage }}</div>
         <div>Скорость передвижения: {{ unitSpeed }}</div>
-        <div>Интервал атаки: {{ unitType?.attackSpeed }}</div>
+        <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
       </template>
-      <button v-if="unit" @click="store.commit('game/destroySelectedUnit')">Самоуничтожение</button>
+      <button v-if="unit" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
       <button
           v-for="type in selectedType?.spawnTypes"
           :key="type"
           type="button"
-          @click="store.commit('game/spawnUnit', type)"
+          @click="store.dispatch('game/spawnUnit', type)"
           >
         Создать: {{UNIT_TYPES[type].name}}
       </button>
@@ -37,7 +37,7 @@
     <template v-else>
       <div>ЛКМ — выбрать</div>
       <div>Shift + ЛКМ — добавить к выделению</div>
-      <div>ПКМ — идти</div>
+      <div>ПКМ по карте — идти, по противнику — атаковать</div>
       <div>Курсор к краю экрана — камера</div>
       <div>Зажать колёсико — двигать камеру</div>
       <div>Прокрутить колёсико — изменить масштаб</div>
@@ -61,7 +61,11 @@ const typeName = computed(() => {
 })
 const group = computed(() => getGroup(selected.value?.groupId))
 const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speedPxPerSecond)
-const unitAction = computed(() => store.getters['game/selectedCommand'] ? 'Движется' : 'Стоит')
+const unitAction = computed(() => {
+  const command = store.getters['game/selectedCommand']
+  if (command?.type === 'attack') return 'Атакует'
+  return command ? 'Движется' : 'Стоит'
+})
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])
 const selectedType = computed(() => unitType.value ?? (selected.value && OBJECT_TYPES[selected.value.type]))
 const currentHealth = computed(() => selected.value?.health)
@@ -74,18 +78,6 @@ const maxHealth = computed(() =>
 </script>
 
 <style scoped lang="scss">
-.info-panel {
-  position: absolute;
-  left: 30px;
-  bottom: 30px;
-  min-width: 200px;
-  padding: 10px 14px;
-  background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  border-radius: 6px;
-  pointer-events: auto;
-}
-
 .name {
   font-weight: bold;
 }

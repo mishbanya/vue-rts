@@ -41,10 +41,10 @@ test('occupied locations are rejected and a route goes around an object', () => 
 test('Shift queues movement; ordinary movement replaces the queue', () => {
   const state = game.state()
   const id = state.units[0].id
-  game.mutations.moveTo(state, { unitId: id, target: { x: 100, y: 0 } })
-  game.mutations.moveTo(state, { unitId: id, target: { x: 200, y: 0 }, append: true })
+  game.mutations.MOVE_TO(state, { unitId: id, target: { x: 100, y: 0 } })
+  game.mutations.MOVE_TO(state, { unitId: id, target: { x: 200, y: 0 }, append: true })
   assert.equal(state.commands[id].length, 2)
-  game.mutations.moveTo(state, { unitId: id, target: { x: 300, y: 0 } })
+  game.mutations.MOVE_TO(state, { unitId: id, target: { x: 300, y: 0 } })
   assert.equal(state.commands[id].length, 1)
   assert.deepEqual(state.commands[id][0].target, { x: 300, y: 0 })
 })
@@ -52,24 +52,24 @@ test('Shift queues movement; ordinary movement replaces the queue', () => {
 test('the next queued command starts after the first reaches its destination', () => {
   const state = game.state()
   const unit = state.units.find(item => item.id === 7)
-  game.mutations.moveTo(state, { unitId: unit.id, target: { x: 0, y: -50 } })
-  game.mutations.moveTo(state, { unitId: unit.id, target: { x: 0, y: -100 }, append: true })
-  game.mutations.advanceFrame(state, 1)
+  game.mutations.MOVE_TO(state, { unitId: unit.id, target: { x: 0, y: -50 } })
+  game.mutations.MOVE_TO(state, { unitId: unit.id, target: { x: 0, y: -100 }, append: true })
+  game.mutations.ADVANCE_FRAME(state, 1)
   assert.deepEqual(unit.position, { x: 0, y: -50 })
   assert.equal(state.commands[unit.id].length, 1)
-  game.mutations.advanceFrame(state, 1)
+  game.mutations.ADVANCE_FRAME(state, 1)
   assert.deepEqual(unit.position, { x: 0, y: -100 })
   assert.equal(state.commands[unit.id], undefined)
 })
 
 test('construction and spawning use the same free-space check', () => {
   const state = game.state()
-  game.mutations.startBuilding(state, { type: 'house', groupId: 1 })
+  game.mutations.START_BUILDING(state, { type: 'house', groupId: 1 })
   const count = state.objects.length
-  game.mutations.placeBuilding(state, { x: 0, y: 0 })
+  game.mutations.PLACE_BUILDING(state, { x: 0, y: 0 })
   assert.equal(state.objects.length, count)
-  game.mutations.select(state, 1)
-  game.mutations.spawnUnit(state, 'worker')
+  game.mutations.SELECT(state, 1)
+  game.mutations.SPAWN_UNIT(state, 'worker')
   assert.equal(state.units.length, 7)
   const spawned = state.units.at(-1)
   assert.equal(nav.canPlace(state, spawned.position, { width: 24, height: 24 }, 'land', spawned.id), true)
@@ -80,9 +80,9 @@ test('two units sent to one point cannot overlap', () => {
   const first = state.units.find(item => item.id === 7)
   const second = state.units.find(item => item.id === 8)
   const target = { x: 0, y: -100 }
-  game.mutations.moveTo(state, { unitId: first.id, target })
-  game.mutations.moveTo(state, { unitId: second.id, target })
-  for (let frame = 0; frame < 60; frame++) game.mutations.advanceFrame(state, 0.1)
+  game.mutations.MOVE_TO(state, { unitId: first.id, target })
+  game.mutations.MOVE_TO(state, { unitId: second.id, target })
+  for (let frame = 0; frame < 60; frame++) game.mutations.ADVANCE_FRAME(state, 0.1)
   assert.ok(Math.abs(first.position.x - second.position.x) >= 24 || Math.abs(first.position.y - second.position.y) >= 24)
 })
 
@@ -96,4 +96,39 @@ test('a unit finds a route around a building', () => {
     assert.equal(nav.canTravel(state, position, waypoint, unit), true)
     position = waypoint
   }
+})
+
+test('attacks approach enemies, respect cooldown and preserve orders queued after a kill', () => {
+  const state = game.state()
+  const attacker = worker(1, -150, 0)
+  const target = { ...worker(2, 70, 0), groupId: 2, health: 10 }
+  Object.assign(state, { units: [attacker, target], objects: [], map: map(), selectedIds: [1] })
+  const dispatch = (name, payload) => game.actions[name]({
+    commit: (mutation, value) => game.mutations[mutation](state, value),
+  }, payload)
+  dispatch('attackSelected', { targetId: 1 })
+  assert.equal(state.commands[1], undefined)
+  dispatch('attackSelected', { targetId: 2 })
+  dispatch('moveTo', { unitId: 1, target: { x: 0, y: 120 }, append: true })
+  for (let i = 0; i < 60 && target.health === 10; i++) dispatch('advanceFrame', 0.1)
+  assert.equal(target.health, 5)
+  dispatch('advanceFrame', 4)
+  assert.equal(target.health, 5)
+  dispatch('advanceFrame', 1)
+  assert.equal(state.units.length, 1)
+  assert.equal(state.commands[1][0].type, 'move')
+})
+
+test('a destroyed enemy building clears selection and all attacks against it', () => {
+  const state = game.state()
+  const target = state.objects[1]
+  state.units[0].position = { x: target.position.x - 64, y: target.position.y }
+  state.selectedIds = [state.units[0].id, state.units[1].id]
+  game.mutations.ATTACK_SELECTED(state, { targetId: target.id })
+  target.health = 1
+  game.mutations.SELECT(state, target.id)
+  game.mutations.ADVANCE_FRAME(state, 0.1)
+  assert.ok(!state.objects.some(object => object.id === target.id))
+  assert.equal(state.selectedId, null)
+  assert.deepEqual(state.commands, {})
 })

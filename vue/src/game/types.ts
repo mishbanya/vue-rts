@@ -44,6 +44,7 @@ export interface StaticObject extends GameObject {
 
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
+  cooldown?: number
   groupId: number
   health: number
 }
@@ -55,3 +56,12 @@ export interface MoveCommand {
 }
 
 export type Terrain = 'land' | 'water'
+
+export interface AttackCommand {
+  type: 'attack'
+  targetId: number
+  destination?: Point
+  route?: Point[]
+}
+
+export type UnitCommand = MoveCommand | AttackCommand

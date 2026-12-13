@@ -1,8 +1,8 @@
 <template>
   <div class="game-page">
     <GameField />
-    <BuildPanel class="panel" />
-    <InfoPanel class="panel" />
+    <BuildPanel class="panel panel--top" />
+    <InfoPanel class="panel panel--bottom" />
   </div>
 </template>
 
@@ -12,7 +12,7 @@ import GameField from '../game/GameField.vue'
 import BuildPanel from '../game/BuildPanel.vue'
 import InfoPanel from '../game/InfoPanel.vue'
 
-useStore().commit('game/reset')
+useStore().dispatch('game/reset')
 </script>
 
 <style scoped>
@@ -22,9 +22,10 @@ useStore().commit('game/reset')
   inset: 0;
 }
 
-.game-page > .panel {
+.panel {
   position: absolute;
   left: var(--panel-inset);
+  min-width: min(200px, 100%);
   margin: 0;
   z-index: 1;
   max-width: calc(100% - 2 * var(--panel-inset));
@@ -36,11 +37,11 @@ useStore().commit('game/reset')
   border-radius: 6px;
 }
 
-.game-page > .build-panel {
+.panel--top {
   top: var(--panel-inset);
 }
 
-.game-page > .info-panel {
+.panel--bottom {
   bottom: var(--panel-inset);
 }
 </style>
