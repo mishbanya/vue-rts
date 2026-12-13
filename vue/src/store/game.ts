@@ -1,7 +1,7 @@
 import type { Commit } from 'vuex'
 import { buildingPlacement, findSpawnPoint } from '@/game/placement'
 import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
-import { toRaw } from 'vue'
+import { loadMatch, saveMatch } from '@/game/saves'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
@@ -15,7 +15,7 @@ interface BuildPlan {
 
 function initialState(scenario: Scenario = standardScenario) {
   return {
-    ...structuredClone(toRaw(scenario)),
+    ...JSON.parse(JSON.stringify(scenario)) as Scenario,
     relations: Object.fromEntries(scenario.nations.map(nation => [nation.id,
       Object.fromEntries(scenario.nations.filter(other => other.id !== nation.id).map(other => [other.id, 'enemy' as 'enemy' | 'ally'])),
     ])),
@@ -62,6 +62,12 @@ export default {
     },
   },
   actions: {
+    saveMatch({ state }: { state: GameState }, slot: number) {
+      saveMatch(slot, state)
+    },
+    loadMatch({ commit }: { commit: Commit }, slot: number) {
+      commit('RESTORE_MATCH', loadMatch(slot))
+    },
     reset: commitAction('RESET'),
     startScenario: commitAction('RESET'),
     select: commitAction('SELECT'),
@@ -75,6 +81,9 @@ export default {
     advanceFrame: commitAction('ADVANCE_FRAME'),
   },
   mutations: {
+    RESTORE_MATCH(state: GameState, saved: GameState) {
+      Object.assign(state, saved)
+    },
     RESET(state: GameState, scenario?: Scenario) {
       Object.assign(state, initialState(scenario))
     },
@@ -189,6 +198,8 @@ export default {
         if (unit.groupId !== target.groupId) enqueue(state, unit.id, { type: 'attack', targetId }, append)
       }
     },
-    ADVANCE_FRAME: advanceFrame,
+    ADVANCE_FRAME(state: GameState, seconds: number) {
+      if (state.status === 'running') advanceFrame(state, seconds)
+    },
   },
 }

@@ -9,13 +9,15 @@
       </label>
       <button>Начать заново</button>
     </form>
+    <SaveSlots />
     <RouterLink to="/editor">Редактор карты</RouterLink>
     <div v-if="error" role="alert">{{ error }}</div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import SaveSlots from './SaveSlots.vue'
+import { computed, ref, watch } from 'vue'
 import { useStore } from 'vuex'
 import { savedScenarios } from '@/game/library'
 import { standardScenario, victoryModes } from '@/game/scenario'
@@ -31,4 +33,5 @@ try {
   error.value = 'Не удалось прочитать сохранённые сценарии.'
 }
 const selected = ref(game.value.id)
+watch(() => game.value.id, id => { selected.value = scenarios.some(item => item.id === id) ? id : standardScenario.id })
 </script>

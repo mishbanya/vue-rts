@@ -52,6 +52,61 @@ test('editor placement, terrain and resource stocks survive a scenario round tri
   assert.equal(state.units.length, 1)
 })
 
+test('match slots independently restore movement, combat and delivery progress', t => {
+  const records = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    setItem: (key, value) => records.set(key, value),
+    getItem: key => records.get(key) ?? null,
+  } })
+  t.after(() => original ? Object.defineProperty(globalThis, 'localStorage', original) : delete globalThis.localStorage)
+  const state = game.state()
+  const context = { state, commit: (key, payload) => game.mutations[key](state, payload) }
+  const save = slot => game.actions.saveMatch(context, slot)
+  const restore = slot => game.actions.loadMatch(context, slot)
+  const tick = seconds => game.mutations.ADVANCE_FRAME(state, seconds)
+
+  game.mutations.MOVE_TO(state, { unitId: 7, target: { x: 0, y: -150 } })
+  game.mutations.MOVE_TO(state, { unitId: 7, target: { x: 0, y: -200 }, append: true })
+  tick(0.5)
+  save(1)
+  tick(0.5)
+  const movement = structuredClone(state)
+  game.mutations.RESET(state)
+
+  state.units = [worker(1, 0, 0), { ...worker(2, 28, 0), groupId: 2 }]
+  state.selectedIds = [1]
+  game.mutations.ATTACK_SELECTED(state, { targetId: 2 })
+  tick(0.1)
+  tick(2)
+  save(2)
+  tick(3)
+  const combat = structuredClone(state)
+  assert.equal(combat.units[1].health, 70)
+
+  state.units[0].cargo = { wood: 8 }
+  state.commands[1] = [{ type: 'deliver', warehouseId: 4, progress: 0.6 }, ...state.commands[1]]
+  state.visibility[1] = { explored: [2, 3], visible: [3] }
+  state.statistics[1] = { collected: { wood: 9 }, unitsDestroyed: 1, buildingsDestroyed: 0 }
+  state.balances[1].wood = 9
+  state.relations[1][2] = 'ally'
+  state.status = 'paused'
+  save(3)
+  const delivery = structuredClone(state)
+  restore(1)
+  tick(0.5)
+  assert.deepEqual(state, movement)
+  restore(2)
+  tick(3)
+  assert.deepEqual(state, combat)
+  restore(3)
+  tick(1)
+  assert.deepEqual(state, delivery)
+  records.set('vue-rts:match:3', '{')
+  assert.throws(() => restore(3))
+  assert.deepEqual(state, delivery)
+})
+
 test('terrain blocks an entire movement segment and a fully blocked crossing', () => {
   const state = { map: map(), objects: [], units: [worker(1, -150, 0)] }
   for (const row of state.map.terrain) row[5] = 'water'

@@ -48,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
@@ -80,6 +80,12 @@ const worldStyle = computed(() => ({
   backgroundSize: game.value.map.cell + 'px ' + game.value.map.cell + 'px',
   transform: `translate(-50%, -50%) scale(${zoom.value}) translate(${-camera.x}px, ${-camera.y}px) ${projection}`,
 }))
+
+watch(() => game.value.map, () => {
+  camera.x = camera.y = 0
+  zoom.value = 1
+  dragging = false
+})
 
 const commands = computed<MoveCommand[]>(() => store.getters['game/selectedCommands'])
 const waterCells = computed(() => game.value.map.terrain.flatMap((row, rowIndex) =>
