@@ -9,6 +9,7 @@
       </label>
       <button>Начать заново</button>
     </form>
+    <RouterLink to="/editor">Редактор карты</RouterLink>
     <div v-if="error" role="alert">{{ error }}</div>
   </section>
 </template>

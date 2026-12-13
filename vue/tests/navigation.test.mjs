@@ -31,6 +31,27 @@ test('starting a scenario copies the setup and clears the previous session', asy
   assert.equal(scenario.balances[3].gold, 70)
 })
 
+test('editor placement, terrain and resource stocks survive a scenario round trip', async () => {
+  const { createScenario } = await load('game/scenario.ts')
+  const { editCell } = await load('game/editor.ts')
+  const scenario = createScenario('delta', 8)
+  const paint = (x, y, tool) => editCell(scenario, { x, y }, tool, 2, 73)
+  assert.equal(paint(0, 0, 'water'), undefined)
+  assert.equal(paint(0, 0, 'boat'), undefined)
+  assert.ok(paint(0, 0, 'land'))
+  assert.ok(paint(0, 0, 'worker'))
+  assert.equal(paint(-95, -95, 'gold'), undefined)
+  assert.equal(paint(60, -95, 'warehouse'), undefined)
+  assert.ok(paint(190, 190, 'market'))
+  const state = game.state(JSON.parse(JSON.stringify(scenario)))
+  assert.deepEqual(state.objects.map(o => [o.type, o.groupId, o.stock]), [['gold', undefined, 73], ['warehouse', 2, undefined]])
+  assert.equal(state.units[0].groupId, 2)
+  paint(25, 25, 'erase')
+  assert.equal(paint(0, 0, 'land'), undefined)
+  assert.equal(scenario.units.length, 0)
+  assert.equal(state.units.length, 1)
+})
+
 test('terrain blocks an entire movement segment and a fully blocked crossing', () => {
   const state = { map: map(), objects: [], units: [worker(1, -150, 0)] }
   for (const row of state.map.terrain) row[5] = 'water'
