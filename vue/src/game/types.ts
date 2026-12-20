@@ -9,8 +9,13 @@ export interface GroupInfo {
   color: string
 }
 
+export type Resource = 'wood' | 'stone' | 'ore' | 'gold'
+export type Balance = Record<Resource, number>
+export type Cost = Partial<Balance>
+
 export interface ObjectType {
-  resource?: 'wood' | 'stone' | 'ore' | 'gold'
+  resource?: Resource
+  cost?: Cost
   name: string
   width: number
   height: number
@@ -46,6 +51,7 @@ export interface StaticObject extends GameObject {
 
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
+  cargo?: Partial<Balance>
   cooldown?: number
   groupId: number
   health: number
@@ -66,4 +72,11 @@ export interface AttackCommand {
   route?: Point[]
 }
 
-export type UnitCommand = MoveCommand | AttackCommand
+export interface DeliverCommand {
+  type: 'deliver'
+  warehouseId: number
+  destination?: Point
+  route?: Point[]
+}
+
+export type UnitCommand = MoveCommand | AttackCommand | DeliverCommand

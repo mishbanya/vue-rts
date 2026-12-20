@@ -25,14 +25,18 @@
         <div>{{ unitAction }}</div>
       </template>
       <button v-if="unit && owned" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
-      <button
-          v-for="type in owned ? selectedType?.spawnTypes : []"
-          :key="type"
-          type="button"
-          @click="store.dispatch('game/spawnUnit', type)"
-          >
-        Создать: {{UNIT_TYPES[type].name}}
-      </button>
+      <div v-for="offer in offers" :key="offer.type">
+        <div>Стоимость найма — <ResourceList :values="UNIT_TYPES[offer.type].cost!" /></div>
+        <button :disabled="!!offer.error" @click="store.dispatch('game/spawnUnit', offer.type)">
+          Нанять · {{ UNIT_TYPES[offer.type].name }}
+        </button>
+        <p v-if="offer.error" role="status" class="warning">{{ offer.error }}</p>
+      </div>
+      <div v-if="owned && selected.type === 'market'">
+        <p v-if="marketError" role="status" class="warning">{{ marketError }}</p>
+        <MarketPanel v-else :key="selected.id" />
+      </div>
+      <p v-if="owned && selected.type === 'warehouse'">Сюда рабочие доставляют ресурсы нации.</p>
     </template>
     <template v-else>
       <div>ЛКМ — выбрать</div>
@@ -49,9 +53,14 @@
 import { computed } from 'vue'
 import { useStore } from 'vuex'
 import {OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
+import { buildingActionError, recruitment } from '@/game/economy'
+import type { GameState } from '@/store/game'
 import type { StaticObject, Unit } from '@/game/types'
+import MarketPanel from './MarketPanel.vue'
+import ResourceList from './ResourceList.vue'
 
-const store = useStore()
+const store = useStore<{ game: GameState }>()
+const game = computed(() => store.state.game)
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
 const owned = computed(() => selected.value?.groupId === store.state.game.playerId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
@@ -65,10 +74,18 @@ const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speed
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']
   if (command?.type === 'attack') return 'Атакует'
+  if (command?.type === 'deliver') return 'Доставляет груз'
   return command ? 'Движется' : 'Стоит'
 })
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])
-const selectedType = computed(() => unitType.value ?? (selected.value && OBJECT_TYPES[selected.value.type]))
+const offers = computed(() => {
+  const building = selected.value
+  if (!building || !owned.value || unit.value) return []
+  return (OBJECT_TYPES[building.type].spawnTypes ?? []).map(type => ({
+    type, error: recruitment(game.value, building, type).error,
+  }))
+})
+const marketError = computed(() => selected.value && buildingActionError(game.value, selected.value))
 const currentHealth = computed(() => selected.value?.health)
 const maxHealth = computed(() =>
     unitType.value?.maxHealth ??
