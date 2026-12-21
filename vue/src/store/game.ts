@@ -1,8 +1,10 @@
 import type { Commit } from 'vuex'
-import { buildingPlacement, findSpawnPoint } from '@/game/placement'
+import { buildingPlacement } from '@/game/placement'
 import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
 import { loadMatch, saveMatch } from '@/game/saves'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
+import { buildingActionError, pay, quoteTrade, recruitment, shortage, type Trade } from '@/game/economy'
+import { areEnemies, checkVictory } from '@/game/match'
 import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
 import { findTargetPoints } from '@/game/navigation'
@@ -14,8 +16,10 @@ interface BuildPlan {
 }
 
 function initialState(scenario: Scenario = standardScenario) {
-  return {
+  const state = {
     ...JSON.parse(JSON.stringify(scenario)) as Scenario,
+    turnNumber: 1,
+    usedBuildingIds: [] as number[],
     relations: Object.fromEntries(scenario.nations.map(nation => [nation.id,
       Object.fromEntries(scenario.nations.filter(other => other.id !== nation.id).map(other => [other.id, 'enemy' as 'enemy' | 'ally'])),
     ])),
@@ -29,6 +33,8 @@ function initialState(scenario: Scenario = standardScenario) {
     nextId: nextEntityId(scenario),
     buildPlan: null as BuildPlan | null,
   }
+  checkVictory(state)
+  return state
 }
 
 export type GameState = ReturnType<typeof initialState>
@@ -70,9 +76,13 @@ export default {
     },
     reset: commitAction('RESET'),
     startScenario: commitAction('RESET'),
+    endTurn: commitAction('END_TURN'),
+    togglePause: commitAction('TOGGLE_PAUSE'),
+    trade: commitAction('TRADE'),
     select: commitAction('SELECT'),
     moveTo: commitAction('MOVE_TO'),
     moveSelected: commitAction('MOVE_SELECTED'),
+    deliverSelected: commitAction('DELIVER_SELECTED'),
     destroySelectedUnit: commitAction('DESTROY_SELECTED_UNIT'),
     spawnUnit: commitAction('SPAWN_UNIT'),
     startBuilding: commitAction('START_BUILDING'),
@@ -82,15 +92,33 @@ export default {
   },
   mutations: {
     RESTORE_MATCH(state: GameState, saved: GameState) {
-      Object.assign(state, saved)
+      // В слотах до появления ходов ещё нет номера хода и действий зданий.
+      Object.assign(state, { turnNumber: 1, usedBuildingIds: [] }, saved)
       state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.playerId))
       if (state.buildPlan?.groupId !== state.playerId) state.buildPlan = null
+      checkVictory(state)
     },
     RESET(state: GameState, scenario?: Scenario) {
       Object.assign(state, initialState(scenario))
     },
+    TOGGLE_PAUSE(state: GameState) {
+      if (state.status === 'finished') return
+      state.status = state.status === 'running' ? 'paused' : 'running'
+      checkVictory(state)
+    },
+    END_TURN(state: GameState) {
+      if (state.status !== 'running') return
+      const current = state.nations.findIndex(nation => nation.id === state.playerId)
+      state.playerId = state.nations[(current + 1) % state.nations.length].id
+      state.turnNumber++
+      state.usedBuildingIds = []
+      state.selectedId = null
+      state.selectedIds = []
+      state.buildPlan = null
+    },
 
     SELECT(state: GameState, payload: number | null | { id: number | null; append?: boolean }) {
+      if (state.status !== 'running') return
       const id = typeof payload === 'object' && payload !== null ? payload.id : payload
       const append = typeof payload === 'object' && payload !== null ? Boolean(payload.append) : false
       state.buildPlan = null
@@ -121,6 +149,7 @@ export default {
       }
     },
     MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
+      if (state.status !== 'running') return
       const unit = state.units.find(unit => unit.id === unitId)
       if (unit?.groupId === state.playerId) {
         const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
@@ -128,6 +157,7 @@ export default {
       }
     },
     MOVE_SELECTED(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
+      if (state.status !== 'running') return
       const units = selectedUnits(state)
       const targets = findTargetPoints(state, units, clampToMap(target, state.map))
       for (const unit of units) {
@@ -137,36 +167,50 @@ export default {
         enqueue(state, unit.id, command, append)
       }
     },
-    DESTROY_SELECTED_UNIT(state:GameState) {
+    DELIVER_SELECTED(state: GameState, { warehouseId, append = false }: { warehouseId: number; append?: boolean }) {
+      if (state.status !== 'running') return
+      const warehouse = state.objects.find(object => object.id === warehouseId)
+      if (warehouse?.type !== 'warehouse' || warehouse.groupId !== state.playerId) return
+      for (const unit of selectedUnits(state)) {
+        if (unit.type === 'worker' && unit.cargo) enqueue(state, unit.id, { type: 'deliver', warehouseId }, append)
+      }
+    },
+    DESTROY_SELECTED_UNIT(state: GameState) {
+      if (state.status !== 'running') return
       for (const unit of selectedUnits(state)) removeEntity(state, unit.id)
+      checkVictory(state)
     },
     SPAWN_UNIT(state: GameState, type: string) {
       const building = state.objects.find(object => object.id === state.selectedId)
-
-      if (!building || building.groupId !== state.playerId) return
-      if (!OBJECT_TYPES[building.type].spawnTypes?.includes(type)) return
-
-      const unitType = UNIT_TYPES[type]
-      const position = findSpawnPoint(state, building, UNIT_TYPES[type])
-
-      if (!position) {
-        return
-      }
+      if (!building) return
+      const { position, cost } = recruitment(state, building, type)
+      if (!position || !cost) return
 
       state.units.push({
         id: state.nextId++,
         type,
         position,
-        groupId: building.groupId,
-        health: unitType.maxHealth,
+        groupId: state.playerId,
+        health: UNIT_TYPES[type].maxHealth,
       })
+      pay(state.balances[state.playerId], cost)
+      state.usedBuildingIds.push(building.id)
+    },
+    TRADE(state: GameState, trade: Trade) {
+      const market = state.objects.find(object => object.id === state.selectedId)
+      if (!market || market.type !== 'market' || buildingActionError(state, market)) return
+      const balance = state.balances[state.playerId]
+      const { error, income } = quoteTrade(balance, trade)
+      if (error || !income) return
+      balance[trade.from] -= trade.amount
+      balance[trade.to] += income
+      state.usedBuildingIds.push(market.id)
+      checkVictory(state)
     },
     START_BUILDING(state: GameState, plan: BuildPlan) {
-      if (!OBJECT_TYPES[plan.type]?.spawnTypes)
-        return
-
-      if (plan.groupId !== state.playerId)
-        return
+      if (state.status !== 'running' || plan.groupId !== state.playerId) return
+      const cost = OBJECT_TYPES[plan.type]?.cost
+      if (!cost || shortage(state.balances[state.playerId], cost)) return
 
       state.selectedId = null
       state.selectedIds = []
@@ -175,8 +219,10 @@ export default {
 
     PLACE_BUILDING(state: GameState, point: Point) {
       const plan = state.buildPlan
-      if (!plan || plan.groupId !== state.playerId)
-        return
+      if (state.status !== 'running' || !plan || plan.groupId !== state.playerId) return
+      const balance = state.balances[plan.groupId]
+      const cost = OBJECT_TYPES[plan.type]?.cost
+      if (!cost || shortage(balance, cost)) return
 
       const { position, size, valid } = buildingPlacement(state, plan.type, point)
       if (!valid) return
@@ -189,18 +235,21 @@ export default {
         position,
       }
       state.objects.push(building)
+      pay(balance, cost)
       state.selectedId = building.id
       state.selectedIds = []
       state.buildPlan = null
     },
     ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
+      if (state.status !== 'running') return
       const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
       if (target?.health === undefined || target.groupId === undefined) return
       for (const unit of selectedUnits(state)) {
-        if (unit.groupId !== target.groupId) enqueue(state, unit.id, { type: 'attack', targetId }, append)
+        if (areEnemies(state, unit.groupId, target.groupId)) enqueue(state, unit.id, { type: 'attack', targetId }, append)
       }
     },
     ADVANCE_FRAME(state: GameState, seconds: number) {
+      checkVictory(state)
       if (state.status === 'running') advanceFrame(state, seconds)
     },
   },

@@ -129,7 +129,9 @@ const preview = computed(() => {
 })
 
 const orderAtObject = (event: MouseEvent, target: Entity) => {
-  if (target.groupId !== undefined && selectedUnits.value.some(unit => unit.groupId !== target.groupId)) {
+  if (target.type === 'warehouse' && target.groupId === game.value.playerId) {
+    store.dispatch('game/deliverSelected', { warehouseId: target.id, append: event.shiftKey })
+  } else if (target.groupId !== undefined && selectedUnits.value.some(unit => unit.groupId !== target.groupId)) {
     store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
   } else {
     moveSelected(event)
@@ -251,9 +253,11 @@ const tick = (time: number) => {
   const secondsPassed = Math.min((time - lastTime) / MILLIS_IN_SECOND, MAX_FRAME_SECONDS)
   lastTime = time
 
-  dragCamera()
-  moveCamera(secondsPassed)
-  store.dispatch('game/advanceFrame', secondsPassed)
+  if (game.value.status === 'running') {
+    dragCamera()
+    moveCamera(secondsPassed)
+    store.dispatch('game/advanceFrame', secondsPassed)
+  }
 
   frameId = requestAnimationFrame(tick)
 }

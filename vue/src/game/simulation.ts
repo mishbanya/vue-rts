@@ -1,6 +1,8 @@
 import { OBJECT_TYPES, UNIT_TYPES } from './config'
+import { unloadCargo } from './economy'
+import { areEnemies, checkVictory, statisticsFor } from './match'
 import { canPlace, canTravel, findRoute } from './navigation'
-import type { AttackCommand, Point, StaticObject, Unit, UnitCommand } from './types'
+import type { AttackCommand, DeliverCommand, Point, StaticObject, Unit, UnitCommand } from './types'
 import type { GameState } from '../store/game'
 
 export function enqueue(state: GameState, id: number, command: UnitCommand, append: boolean) {
@@ -15,7 +17,9 @@ export function removeEntity(state: GameState, id: number) {
   if (state.selectedId === id) state.selectedId = state.selectedIds[0] ?? null
   delete state.commands[id]
   for (const [owner, queue] of Object.entries(state.commands)) {
-    const remaining = queue?.filter(command => command.type !== 'attack' || command.targetId !== id)
+    const remaining = queue?.filter(command =>
+      (command.type !== 'attack' || command.targetId !== id) &&
+      (command.type !== 'deliver' || command.warehouseId !== id))
     if (!remaining?.length) delete state.commands[Number(owner)]
     else if (remaining.length !== queue?.length) state.commands[Number(owner)] = remaining
   }
@@ -57,28 +61,42 @@ function approach(state: GameState, unit: Unit, target: Point, dx: number, dy: n
   }
 }
 
-function attack(state: GameState, unit: Unit, command: AttackCommand, target: StaticObject | undefined, seconds: number) {
-  if (!target || target.health === undefined || target.groupId === unit.groupId) return true
-  const attacker = UNIT_TYPES[unit.type]
-  const defender = UNIT_TYPES[target.type] ?? OBJECT_TYPES[target.type]
-  const dx = (attacker.width + defender.width) / 2 + 5
-  const dy = (attacker.height + defender.height) / 2 + 5
+function interact(state: GameState, unit: Unit, command: AttackCommand | DeliverCommand, target: StaticObject | undefined, seconds: number) {
+  if (!target || target.groupId === undefined || target.health === undefined) return true
+  if (command.type === 'deliver') {
+    if (!unit.cargo || unit.type !== 'worker' || target.type !== 'warehouse' || target.groupId !== unit.groupId) return true
+  } else if (!areEnemies(state, unit.groupId, target.groupId)) return true
+  const actor = UNIT_TYPES[unit.type]
+  const size = UNIT_TYPES[target.type] ?? OBJECT_TYPES[target.type]
+  const dx = (actor.width + size.width) / 2 + 5
+  const dy = (actor.height + size.height) / 2 + 5
   const inReach = (p: Point) =>
     Math.abs(p.x - target.position.x) <= dx && Math.abs(p.y - target.position.y) <= dy
 
   if (inReach(unit.position)) {
     delete command.destination
     delete command.route
+    if (command.type === 'deliver') {
+      unloadCargo(state, unit, target)
+      checkVictory(state)
+      return true
+    }
     if (!unit.cooldown) {
-      target.health = Math.max(0, target.health - attacker.damage)
-      unit.cooldown = attacker.attackSpeed
-      if (!target.health) removeEntity(state, target.id)
+      target.health = Math.max(0, target.health - actor.damage)
+      unit.cooldown = actor.attackSpeed
+      if (!target.health) {
+        const stats = statisticsFor(state, unit.groupId)
+        if (UNIT_TYPES[target.type]) stats.unitsDestroyed++
+        else stats.buildingsDestroyed++
+        removeEntity(state, target.id)
+        checkVictory(state)
+      }
     }
     return !target.health
   }
 
   if (!command.destination || !inReach(command.destination) ||
-      !canPlace(state, command.destination, attacker, attacker.terrain, unit.id)) {
+      !canPlace(state, command.destination, actor, actor.terrain, unit.id)) {
     const path = approach(state, unit, target.position, dx, dy)
     if (!path) return true
     Object.assign(command, path)
@@ -89,23 +107,26 @@ function attack(state: GameState, unit: Unit, command: AttackCommand, target: St
 }
 
 export function advanceFrame(state: GameState, seconds: number) {
+  if (state.status !== 'running') return
   const targets = new Map<number, StaticObject>()
-  const attacking = Object.values(state.commands).some(queue => queue?.[0]?.type === 'attack')
-  if (attacking) {
+  const needsTargets = Object.values(state.commands).some(queue => queue?.length && queue[0].type !== 'move')
+  if (needsTargets) {
     for (const object of state.objects) targets.set(object.id, object)
     for (const unit of state.units) targets.set(unit.id, unit)
   }
   for (const unit of state.units) {
+    if (unit.groupId !== state.playerId) continue
     if (unit.cooldown) unit.cooldown = Math.max(0, unit.cooldown - seconds)
     const command = state.commands[unit.id]?.[0]
     if (!command) continue
     const finished = command.type === 'move'
       ? walk(state, unit, command, command.target, seconds)
-      : attack(state, unit, command, targets.get(command.targetId), seconds)
+      : interact(state, unit, command, targets.get(command.type === 'attack' ? command.targetId : command.warehouseId), seconds)
     const queue = state.commands[unit.id]
     if (finished && queue?.[0] === command) {
       queue.shift()
       if (!queue.length) delete state.commands[unit.id]
     }
+    if (state.status !== 'running') break
   }
 }

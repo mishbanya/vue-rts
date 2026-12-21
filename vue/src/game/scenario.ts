@@ -1,9 +1,10 @@
 import { GROUPS, MAP, START_OBJECTS, START_UNITS } from './config'
-import type { GroupInfo, StaticObject, Terrain, Unit } from './types'
+import type { Balance, GroupInfo, Resource, StaticObject, Terrain, Unit } from './types'
 
-export const resources = { wood: 'Древесина', stone: 'Камень', ore: 'Руда', gold: 'Золото' }
+export const resources: Record<Resource, string> = { wood: 'Древесина', stone: 'Камень', ore: 'Руда', gold: 'Золото' }
+export const resourceKeys = Object.keys(resources) as Resource[]
 export const victoryModes = { elimination: 'Уничтожение', destruction: 'Разрушение', economy: 'Экономика' }
-export const emptyBalance = () => ({ wood: 0, stone: 0, ore: 0, gold: 0 })
+export const emptyBalance = (): Balance => ({ wood: 0, stone: 0, ore: 0, gold: 0 })
 
 export interface Scenario {
   id: string
@@ -11,7 +12,7 @@ export interface Scenario {
   map: { width: number; height: number; cell: number; terrain: Terrain[][] }
   nations: GroupInfo[]
   playerId: number
-  balances: Record<number, ReturnType<typeof emptyBalance>>
+  balances: Record<number, Balance>
   victory: { mode: keyof typeof victoryModes; gold: number }
   objects: StaticObject[]
   units: Unit[]
@@ -37,7 +38,17 @@ export const standardScenario = createScenario('three-nations', MAP.width / MAP.
 standardScenario.name = 'Три нации'
 standardScenario.objects = START_OBJECTS
 standardScenario.units = START_UNITS
+for (const nation of standardScenario.nations) {
+  standardScenario.balances[nation.id] = { wood: 240, stone: 140, ore: 80, gold: 60 }
+}
 for (const row of standardScenario.map.terrain.slice(25, 35)) row.fill('water', 43, 49)
+
+export const economyScenario: Scenario = {
+  ...standardScenario,
+  id: 'gold-reserve',
+  name: 'Золотой запас',
+  victory: { mode: 'economy', gold: 100 },
+}
 
 export function nextEntityId({ objects, units }: Pick<Scenario, 'objects' | 'units'>) {
   return 1 + Math.max(objects.reduce((max, o) => Math.max(max, o.id), 0), units.reduce((max, u) => Math.max(max, u.id), 0))

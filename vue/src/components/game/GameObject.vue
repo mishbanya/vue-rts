@@ -2,6 +2,7 @@
   <div
       class="game-object"
       :class="{ selected }"
+      :title="type.name"
       :style="style"
       @mousedown.left.stop="(event) => pushEmit(event)"/>
 </template>
