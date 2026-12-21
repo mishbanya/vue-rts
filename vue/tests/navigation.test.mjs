@@ -8,6 +8,7 @@ async function load(file) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`)
 }
 const nav = await load('game/navigation.ts')
+const vision = await load('game/vision.ts')
 globalThis.DOMMatrix = class { inverse() { return this } }
 const game = (await load('store/game.ts')).default
 const map = () => ({ width: 500, height: 500, cell: 50, terrain: Array.from({ length: 10 }, () => Array(10).fill('land')) })
@@ -25,7 +26,8 @@ test('starting a scenario copies the setup and clears the previous session', asy
   state.statistics[1] = { unitsDestroyed: 1 }
   game.mutations.RESET(state, scenario)
   assert.deepEqual([state.map.width, state.map.height, state.playerId, state.nextId], [600, 600, 3, 1])
-  assert.deepEqual([state.commands, state.visibility, state.statistics], [{}, {}, {}])
+  assert.deepEqual([state.commands, state.statistics], [{}, {}])
+  assert.ok(Object.values(state.visibility).every(item => item.explored.length === 0 && item.visible.length === 0))
   assert.deepEqual(state.victory, scenario.victory)
   state.balances[3].gold++
   assert.equal(scenario.balances[3].gold, 70)
@@ -137,7 +139,11 @@ test('Shift queues movement; ordinary movement replaces the queue', () => {
   const id = state.units[0].id
   game.mutations.MOVE_TO(state, { unitId: id, target: { x: 100, y: 0 } })
   game.mutations.MOVE_TO(state, { unitId: id, target: { x: 200, y: 0 }, append: true })
+  assert.equal(state.commands[id].length, 1)
+  for (let i = 0; i < state.nations.length; i++) game.mutations.END_TURN(state)
+  game.mutations.MOVE_TO(state, { unitId: id, target: { x: 200, y: 0 }, append: true })
   assert.equal(state.commands[id].length, 2)
+  for (let i = 0; i < state.nations.length; i++) game.mutations.END_TURN(state)
   game.mutations.MOVE_TO(state, { unitId: id, target: { x: 300, y: 0 } })
   assert.equal(state.commands[id].length, 1)
   assert.deepEqual(state.commands[id][0].target, { x: 300, y: 0 })
@@ -147,6 +153,7 @@ test('the next queued command starts after the first reaches its destination', (
   const state = game.state()
   const unit = state.units.find(item => item.id === 7)
   game.mutations.MOVE_TO(state, { unitId: unit.id, target: { x: 0, y: -50 } })
+  for (let i = 0; i < state.nations.length; i++) game.mutations.END_TURN(state)
   game.mutations.MOVE_TO(state, { unitId: unit.id, target: { x: 0, y: -100 }, append: true })
   game.mutations.ADVANCE_FRAME(state, 1)
   assert.deepEqual(unit.position, { x: 0, y: -50 })
@@ -197,12 +204,14 @@ test('attacks approach enemies, respect cooldown and preserve orders queued afte
   const attacker = worker(1, -150, 0)
   const target = { ...worker(2, 70, 0), groupId: 2, health: 10 }
   Object.assign(state, { units: [attacker, target], objects: [], map: map(), selectedIds: [1] })
+  vision.refreshVisibility(state)
   const dispatch = (name, payload) => game.actions[name]({
     commit: (mutation, value) => game.mutations[mutation](state, value),
   }, payload)
   dispatch('attackSelected', { targetId: 1 })
   assert.equal(state.commands[1], undefined)
   dispatch('attackSelected', { targetId: 2 })
+  for (let i = 0; i < state.nations.length; i++) game.mutations.END_TURN(state)
   dispatch('moveTo', { unitId: 1, target: { x: 0, y: 120 }, append: true })
   for (let i = 0; i < 60 && target.health === 10; i++) dispatch('advanceFrame', 0.1)
   assert.equal(target.health, 5)
@@ -217,6 +226,7 @@ test('a destroyed enemy building clears selection and all attacks against it', (
   const state = game.state()
   const target = state.objects[1]
   state.units[0].position = { x: target.position.x - 64, y: target.position.y }
+  vision.refreshVisibility(state)
   state.selectedIds = [state.units[0].id, state.units[1].id]
   game.mutations.ATTACK_SELECTED(state, { targetId: target.id })
   target.health = 1

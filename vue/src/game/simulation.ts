@@ -2,7 +2,7 @@ import { OBJECT_TYPES, UNIT_TYPES } from './config'
 import { unloadCargo } from './economy'
 import { areEnemies, checkVictory, statisticsFor } from './match'
 import { canPlace, canTravel, findRoute } from './navigation'
-import type { AttackCommand, DeliverCommand, Point, StaticObject, Unit, UnitCommand } from './types'
+import type { AttackCommand, DeliverCommand, GatherCommand, Point, StaticObject, Unit, UnitCommand } from './types'
 import type { GameState } from '../store/game'
 
 export function enqueue(state: GameState, id: number, command: UnitCommand, append: boolean) {
@@ -106,6 +106,89 @@ function interact(state: GameState, unit: Unit, command: AttackCommand | Deliver
   return false
 }
 
+const cargoAmount = (unit: Unit) => Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0)
+
+function moveNear(state: GameState, unit: Unit, command: GatherCommand, target: StaticObject, seconds: number): boolean {
+  const actor = UNIT_TYPES[unit.type]
+  const size = OBJECT_TYPES[target.type]
+  const dx = (actor.width + size.width) / 2 + 5
+  const dy = (actor.height + size.height) / 2 + 5
+  const inReach = (point: Point) =>
+    Math.abs(point.x - target.position.x) <= dx && Math.abs(point.y - target.position.y) <= dy
+
+  if (inReach(unit.position)) {
+    delete command.destination
+    delete command.route
+    return true
+  }
+  if (!command.destination || !inReach(command.destination) ||
+      !canPlace(state, command.destination, actor, actor.terrain, unit.id)) {
+    const path = approach(state, unit, target.position, dx, dy)
+    if (!path) return false
+    Object.assign(command, path)
+  }
+  if (command.destination && walk(state, unit, command, command.destination, seconds)) {
+    delete command.destination
+    return inReach(unit.position)
+  }
+  return false
+}
+
+function gather(state: GameState, unit: Unit, command: GatherCommand, seconds: number): boolean {
+  if (unit.type !== 'worker') return true
+  const source = state.objects.find(object => object.id === command.targetId && OBJECT_TYPES[object.type]?.resource && (object.stock ?? 0) > 0)
+  const capacity = unit.cargoCapacity ?? 10
+  if (!source && !cargoAmount(unit)) return true
+  if (!source || cargoAmount(unit) >= capacity) command.phase = 'warehouse'
+  else command.phase ??= 'source'
+
+  if (command.phase === 'warehouse') {
+    const warehouses = state.objects.filter(object => object.type === 'warehouse' && object.groupId === unit.groupId)
+      .sort((a, b) => Math.hypot(a.position.x - unit.position.x, a.position.y - unit.position.y) -
+        Math.hypot(b.position.x - unit.position.x, b.position.y - unit.position.y))
+    const warehouse = warehouses.find(object => {
+      const size = OBJECT_TYPES[object.type]
+      const actor = UNIT_TYPES[unit.type]
+      const dx = (actor.width + size.width) / 2 + 5
+      const dy = (actor.height + size.height) / 2 + 5
+      return Math.abs(unit.position.x - object.position.x) <= dx && Math.abs(unit.position.y - object.position.y) <= dy ||
+        Boolean(approach(state, unit, object.position, dx, dy))
+    })
+    if (!warehouse) return false
+    if (!moveNear(state, unit, command, warehouse, seconds)) return false
+    unloadCargo(state, unit, warehouse)
+    checkVictory(state)
+    delete command.destination
+    delete command.route
+    if (!source || (source.stock ?? 0) <= 0) return true
+    command.phase = 'source'
+    return false
+  }
+
+  if (!source) return true
+  if (command.phase === 'source') {
+    if (!moveNear(state, unit, command, source, seconds)) return false
+    command.phase = 'harvest'
+    return false
+  }
+
+  command.progress = (command.progress ?? 0) + seconds
+  const resource = OBJECT_TYPES[source.type].resource!
+  while (command.progress >= 1 && (source.stock ?? 0) > 0 && cargoAmount(unit) < capacity) {
+    command.progress -= 1
+    source.stock!--
+    unit.cargo ??= {}
+    unit.cargo[resource] = (unit.cargo[resource] ?? 0) + 1
+  }
+  if ((source.stock ?? 0) <= 0) state.objects = state.objects.filter(object => object.id !== source.id)
+  if ((source.stock ?? 0) <= 0 || cargoAmount(unit) >= capacity) {
+    command.phase = 'warehouse'
+    delete command.destination
+    delete command.route
+  }
+  return false
+}
+
 export function advanceFrame(state: GameState, seconds: number) {
   if (state.status !== 'running') return
   const targets = new Map<number, StaticObject>()
@@ -121,7 +204,9 @@ export function advanceFrame(state: GameState, seconds: number) {
     if (!command) continue
     const finished = command.type === 'move'
       ? walk(state, unit, command, command.target, seconds)
-      : interact(state, unit, command, targets.get(command.type === 'attack' ? command.targetId : command.warehouseId), seconds)
+      : command.type === 'gather'
+        ? gather(state, unit, command, seconds)
+        : interact(state, unit, command, targets.get(command.type === 'attack' ? command.targetId : command.warehouseId), seconds)
     const queue = state.commands[unit.id]
     if (finished && queue?.[0] === command) {
       queue.shift()

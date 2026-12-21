@@ -62,12 +62,17 @@ export const START_OBJECTS: StaticObject[] = [
   { id: 6, type: 'castle', groupId: 1, health: OBJECT_TYPES.castle.maxHealth, position: { x: -225, y: 175 } },
   { id: 13, type: 'market', groupId: 1, health: OBJECT_TYPES.market.maxHealth, position: { x: 150, y: -100 } },
   { id: 14, type: 'warehouse', groupId: 1, health: OBJECT_TYPES.warehouse.maxHealth, position: { x: 0, y: 300 } },
+  { id: 15, type: 'warehouse', groupId: 2, health: OBJECT_TYPES.warehouse.maxHealth, position: { x: 400, y: 450 } },
+  { id: 16, type: 'forest', stock: 30, position: { x: -400, y: -50 } },
+  { id: 17, type: 'stone', stock: 25, position: { x: 300, y: -250 } },
+  { id: 18, type: 'ore', stock: 20, position: { x: -400, y: 350 } },
+  { id: 19, type: 'gold', stock: 15, position: { x: 450, y: -250 } },
 ]
 
 export const START_UNITS: Unit[] = [
-  { id: 7, type: 'worker', groupId: 1, health: UNIT_TYPES.worker.maxHealth, position: { x: 0, y: 0 } },
+  { id: 7, type: 'worker', groupId: 1, health: UNIT_TYPES.worker.maxHealth, cargoCapacity: 10, position: { x: 0, y: 0 } },
   { id: 9, type: 'warrior', groupId: 1, health: UNIT_TYPES.warrior.maxHealth, position: { x: -100, y: 120 } },
-  { id: 8, type: 'worker', groupId: 2, health: UNIT_TYPES.worker.maxHealth, position: { x: 60, y: 40 } },
+  { id: 8, type: 'worker', groupId: 2, health: UNIT_TYPES.worker.maxHealth, cargoCapacity: 10, position: { x: 60, y: 40 } },
   { id: 10, type: 'warrior', groupId: 2, health: UNIT_TYPES.warrior.maxHealth, position: { x: 50, y: 80 } },
   { id: 11, type: 'warrior', groupId: 2, health: UNIT_TYPES.warrior.maxHealth,  position: { x: 100, y: 100 } },
   { id: 12, type: 'boat', groupId: 3, health: UNIT_TYPES.boat.maxHealth, position: { x: 700, y: 0 } },

@@ -23,7 +23,11 @@
         <div>Скорость передвижения: {{ unitSpeed }}</div>
         <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
+        <div v-if="unit.type === 'worker'">Груз: {{ Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0) }} / {{ unit.cargoCapacity ?? 10 }}</div>
+        <ResourceList v-if="unit.type === 'worker'" :values="unit.cargo" />
+        <div v-if="owned">{{ game.usedUnitIds.includes(unit.id) ? 'Приказ в этом ходу уже выдан' : 'Можно отдать приказ' }}</div>
       </template>
+      <div v-if="selectedStock !== undefined">Остаток: {{ selectedStock }}</div>
       <button v-if="unit && owned" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
       <div v-for="offer in offers" :key="offer.type">
         <div>Стоимость найма — <ResourceList :values="UNIT_TYPES[offer.type].cost!" /></div>
@@ -42,6 +46,7 @@
       <div>ЛКМ — выбрать</div>
       <div>Shift + ЛКМ — добавить к выделению</div>
       <div>ПКМ по карте — идти, по противнику — атаковать</div>
+      <div>ПКМ по залежи — добывать рабочим</div>
       <div>Курсор к краю экрана — камера</div>
       <div>Зажать колёсико — двигать камеру</div>
       <div>Прокрутить колёсико — изменить масштаб</div>
@@ -87,6 +92,7 @@ const offers = computed(() => {
 })
 const marketError = computed(() => selected.value && buildingActionError(game.value, selected.value))
 const currentHealth = computed(() => selected.value?.health)
+const selectedStock = computed(() => selected.value && 'stock' in selected.value ? selected.value.stock : undefined)
 const maxHealth = computed(() =>
     unitType.value?.maxHealth ??
     (selected.value

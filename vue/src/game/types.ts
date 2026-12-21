@@ -52,6 +52,7 @@ export interface StaticObject extends GameObject {
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
   cargo?: Partial<Balance>
+  cargoCapacity?: number
   cooldown?: number
   groupId: number
   health: number
@@ -79,4 +80,13 @@ export interface DeliverCommand {
   route?: Point[]
 }
 
-export type UnitCommand = MoveCommand | AttackCommand | DeliverCommand
+export interface GatherCommand {
+  type: 'gather'
+  targetId: number
+  phase?: 'source' | 'harvest' | 'warehouse'
+  progress?: number
+  destination?: Point
+  route?: Point[]
+}
+
+export type UnitCommand = MoveCommand | AttackCommand | DeliverCommand | GatherCommand
