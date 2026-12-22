@@ -3,7 +3,7 @@ export interface Point {
   y: number
 }
 
-export interface GroupInfo {
+export interface Nation {
   id: number
   name: string
   color: string

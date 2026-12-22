@@ -1,3 +1,4 @@
+import { areEnemies, allianceDecision, nationStrengths, setRelation } from '@/game/diplomacy'
 import type { Commit } from 'vuex'
 import { buildingPlacement, findSpawnPoint } from '@/game/placement'
 import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
@@ -68,6 +69,7 @@ export default {
     group: (state: GameState) => (id?: number) => state.nations.find(nation => nation.id === id),
     activeNation: (state: GameState) => state.nations.find(nation => nation.id === state.activeNationId),
     turnOrder,
+    nationStrengths,
     unitActionUsed: (state: GameState) => (id: number) => state.usedUnitIds.includes(id),
     buildingActionUsed: (state: GameState) => (id: number) => state.usedBuildingIds.includes(id),
     selectedUnit,
@@ -93,6 +95,13 @@ export default {
     },
     reset: commitAction('RESET'),
     startScenario: commitAction('RESET'),
+    declareRivalry: commitAction('DECLARE_RIVALRY'),
+    proposeAlliance({ state, commit }: { state: GameState; commit: Commit }, id: number) {
+      if (state.status !== 'running' || !areEnemies(state, state.activeNationId, id)) return
+      const decision = allianceDecision(state, id)
+      if (decision !== 'refused') commit('FORM_ALLIANCE', id)
+      return decision
+    },
     endTurn: commitAction('END_TURN'),
     select: commitAction('SELECT'),
     moveTo: commitAction('MOVE_TO'),
@@ -121,6 +130,12 @@ export default {
     },
     RESET(state: GameState, scenario?: Scenario) {
       Object.assign(state, initialState(scenario))
+    },
+    DECLARE_RIVALRY(state: GameState, id: number) {
+      if (state.status === 'running') setRelation(state, id, 'enemy')
+    },
+    FORM_ALLIANCE(state: GameState, id: number) {
+      setRelation(state, id, 'ally')
     },
     END_TURN(state: GameState) {
       const order = turnOrder(state)
@@ -246,12 +261,10 @@ export default {
     },
     ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
       const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
-      if (target?.health === undefined || target.groupId === undefined) return
+      if (target?.health === undefined || !areEnemies(state, state.activeNationId, target.groupId)) return
       for (const unit of selectedUnits(state)) {
-        if (unit.groupId !== target.groupId) {
-          enqueue(state, unit.id, { type: 'attack', targetId }, append)
-          markUsed(state.usedUnitIds, unit.id)
-        }
+        enqueue(state, unit.id, { type: 'attack', targetId }, append)
+        markUsed(state.usedUnitIds, unit.id)
       }
     },
     ADVANCE_FRAME(state: GameState, seconds: number) {

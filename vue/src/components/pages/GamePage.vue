@@ -4,12 +4,14 @@
     <div class="panel panel--top">
       <MatchPanel />
       <BuildPanel />
+      <PoliticsPanel />
     </div>
     <InfoPanel class="panel panel--bottom" />
   </div>
 </template>
 
 <script setup lang="ts">
+import PoliticsPanel from '../game/PoliticsPanel.vue'
 import MatchPanel from '../game/MatchPanel.vue'
 import GameField from '../game/GameField.vue'
 import BuildPanel from '../game/BuildPanel.vue'

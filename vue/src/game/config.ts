@@ -1,12 +1,12 @@
-import type {GroupInfo, ObjectType, StaticObject, Unit, UnitType} from './types'
+import type {Nation, ObjectType, StaticObject, Unit, UnitType} from './types'
 
 // размер карты и cell - размер ячейики сетки в пикселях
 export const MAP = { width: 3000, height: 2000, cell: 50 }
 
-export const GROUPS: GroupInfo[] = [
-  {id: 1, name: 'Группа 1', color: '#FFFF00'},
-  {id: 2, name: 'Группа 2', color: '#FF00FF'},
-  {id: 3, name: 'Группа 3', color: '#00ff48'}
+export const DEFAULT_NATIONS: Nation[] = [
+  {id: 1, name: 'Нация 1', color: '#FFFF00'},
+  {id: 2, name: 'Нация 2', color: '#FF00FF'},
+  {id: 3, name: 'Нация 3', color: '#00ff48'}
 ]
 
 // edgePx - зона у края экрана, где камера начинает двигаться

@@ -1,3 +1,4 @@
+import { areEnemies } from './diplomacy'
 import { OBJECT_TYPES, UNIT_TYPES } from './config'
 import { canPlace, canTravel, findRoute } from './navigation'
 import type { AttackCommand, Point, StaticObject, Unit, UnitCommand } from './types'
@@ -60,7 +61,7 @@ function approach(state: GameState, unit: Unit, target: Point, dx: number, dy: n
 }
 
 function attack(state: GameState, unit: Unit, command: AttackCommand, target: StaticObject | undefined, seconds: number) {
-  if (!target || target.health === undefined || target.groupId === unit.groupId) return true
+  if (!target || target.health === undefined || !areEnemies(state, unit.groupId, target.groupId)) return true
   const attacker = UNIT_TYPES[unit.type]
   const defender = UNIT_TYPES[target.type] ?? OBJECT_TYPES[target.type]
   const dx = (attacker.width + defender.width) / 2 + 5

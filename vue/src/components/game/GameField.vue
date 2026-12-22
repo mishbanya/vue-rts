@@ -52,6 +52,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
+import { areEnemies } from '@/game/diplomacy'
 import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
@@ -129,7 +130,8 @@ const preview = computed(() => {
 })
 
 const orderAtObject = (event: MouseEvent, target: Entity) => {
-  if (target.groupId !== undefined && selectedUnits.value.some(unit => unit.groupId !== target.groupId)) {
+  if (target.groupId !== undefined && target.groupId !== game.value.activeNationId) {
+    if (!areEnemies(game.value, game.value.activeNationId, target.groupId)) return
     store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
   } else {
     moveSelected(event)
