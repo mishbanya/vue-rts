@@ -3,6 +3,7 @@ import type { Commit } from 'vuex'
 import { buildingPlacement, findSpawnPoint } from '@/game/placement'
 import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
 import { loadMatch, saveMatch } from '@/game/saves'
+import { statisticsRows, type NationStatistics } from '@/game/statistics'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
@@ -40,7 +41,7 @@ function initialState(scenario: Scenario = standardScenario) {
       Object.fromEntries(scenario.nations.filter(other => other.id !== nation.id).map(other => [other.id, 'enemy' as 'enemy' | 'ally'])),
     ])),
     visibility: {} as Record<number, { explored: number[]; visible: number[] }>,
-    statistics: {} as Record<number, { collected: Scenario['balances'][number]; unitsDestroyed: number; buildingsDestroyed: number }>,
+    statistics: {} as Partial<Record<number, NationStatistics>>,
     status: 'running' as 'running' | 'paused' | 'finished',
     winnerId: null as number | null,
     commands: {} as Partial<Record<number, UnitCommand[]>>,
@@ -70,6 +71,7 @@ export default {
     activeNation: (state: GameState) => state.nations.find(nation => nation.id === state.activeNationId),
     turnOrder,
     nationStrengths,
+    statisticsRows,
     unitActionUsed: (state: GameState) => (id: number) => state.usedUnitIds.includes(id),
     buildingActionUsed: (state: GameState) => (id: number) => state.usedBuildingIds.includes(id),
     selectedUnit,
@@ -111,11 +113,13 @@ export default {
     startBuilding: commitAction('START_BUILDING'),
     placeBuilding: commitAction('PLACE_BUILDING'),
     attackSelected: commitAction('ATTACK_SELECTED'),
+    deliverSelected: commitAction('DELIVER_SELECTED'),
     advanceFrame: commitAction('ADVANCE_FRAME'),
   },
   mutations: {
     RESTORE_MATCH(state: GameState, saved: GameState) {
       Object.assign(state, saved)
+      state.statistics = saved.statistics ?? {}
       if (!state.nations.some(nation => nation.id === state.activeNationId)) {
         state.activeNationId = firstNationId(state)
       }
@@ -258,6 +262,15 @@ export default {
       state.selectedId = building.id
       state.selectedIds = []
       state.buildPlan = null
+    },
+    DELIVER_SELECTED(state: GameState, { warehouseId, append = false }: { warehouseId: number; append?: boolean }) {
+      const warehouse = state.objects.find(object => object.id === warehouseId)
+      if (state.status !== 'running' || warehouse?.type !== 'warehouse' || warehouse.groupId !== state.activeNationId) return
+      for (const unit of selectedUnits(state)) {
+        if (unit.type !== 'worker' || !unit.cargo) continue
+        enqueue(state, unit.id, { type: 'deliver', warehouseId }, append)
+        markUsed(state.usedUnitIds, unit.id)
+      }
     },
     ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
       const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)

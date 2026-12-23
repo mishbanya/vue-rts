@@ -133,6 +133,8 @@ const orderAtObject = (event: MouseEvent, target: Entity) => {
   if (target.groupId !== undefined && target.groupId !== game.value.activeNationId) {
     if (!areEnemies(game.value, game.value.activeNationId, target.groupId)) return
     store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
+  } else if (target.type === 'warehouse' && selectedUnits.value.some(unit => unit.cargo)) {
+    store.dispatch('game/deliverSelected', { warehouseId: target.id, append: event.shiftKey })
   } else {
     moveSelected(event)
   }
