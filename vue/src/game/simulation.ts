@@ -49,9 +49,17 @@ function walk(state: GameState, unit: Unit, command: UnitCommand, target: Point,
   return !command.route.length
 }
 
-function approach(state: GameState, unit: Unit, target: Point, dx: number, dy: number) {
+function approach(state: GameState, unit: Unit, target: Point, dx: number, dy: number, nearest: Point) {
+  if (canTravel(state, unit.position, nearest, unit)) return { destination: nearest, route: [nearest] }
+  const range = UNIT_TYPES[unit.type].attackRange
   const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]
-  const candidates = offsets.map(([x, y]) => ({ x: target.x + x * dx, y: target.y + y * dy }))
+  const candidates = [nearest]
+  for (let radius = range; radius > 0; radius -= state.map.cell) {
+    for (const [x, y] of offsets) {
+      const gap = radius / Math.hypot(x, y)
+      candidates.push({ x: target.x + x * (dx + gap), y: target.y + y * (dy + gap) })
+    }
+  }
   const distance = (p: Point) => Math.hypot(p.x - unit.position.x, p.y - unit.position.y)
   for (const point of candidates.sort((a, b) => distance(a) - distance(b))) {
     const route = findRoute(state, unit, point)
@@ -64,10 +72,14 @@ function attack(state: GameState, unit: Unit, command: AttackCommand, target: St
   if (!target || target.health === undefined || !areEnemies(state, unit.groupId, target.groupId)) return true
   const attacker = UNIT_TYPES[unit.type]
   const defender = UNIT_TYPES[target.type] ?? OBJECT_TYPES[target.type]
-  const dx = (attacker.width + defender.width) / 2 + 5
-  const dy = (attacker.height + defender.height) / 2 + 5
-  const inReach = (p: Point) =>
-    Math.abs(p.x - target.position.x) <= dx && Math.abs(p.y - target.position.y) <= dy
+  const dx = (attacker.width + defender.width) / 2
+  const dy = (attacker.height + defender.height) / 2
+  const gap = (delta: number, extent: number) => Math.sign(delta) * Math.max(0, Math.abs(delta) - extent)
+  const distance = (p: Point) => Math.hypot(
+    gap(p.x - target.position.x, dx),
+    gap(p.y - target.position.y, dy),
+  )
+  const inReach = (p: Point) => distance(p) <= attacker.attackRange + 1e-6
 
   if (inReach(unit.position)) {
     delete command.destination
@@ -82,7 +94,12 @@ function attack(state: GameState, unit: Unit, command: AttackCommand, target: St
 
   if (!command.destination || !inReach(command.destination) ||
       !canPlace(state, command.destination, attacker, attacker.terrain, unit.id)) {
-    const path = approach(state, unit, target.position, dx, dy)
+    const fraction = 1 - attacker.attackRange / distance(unit.position)
+    const nearest = {
+      x: unit.position.x + gap(target.position.x - unit.position.x, dx) * fraction,
+      y: unit.position.y + gap(target.position.y - unit.position.y, dy) * fraction,
+    }
+    const path = approach(state, unit, target.position, dx, dy, nearest)
     if (!path) return true
     Object.assign(command, path)
   }

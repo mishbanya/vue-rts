@@ -24,6 +24,7 @@ export interface ObjectType {
 export interface UnitType extends ObjectType {
   maxHealth: number
   damage: number
+  attackRange: number
   attackSpeed: number
   speedPxPerSecond: number
   terrain: Terrain

@@ -26,13 +26,14 @@ export const OBJECT_TYPES: Record<string, ObjectType> = {
   gold: { name: 'Золото', width: 50, height: 50, color: '#c69a2b', resource: 'gold' },
   house: { name: 'Дом', width: 100, height: 70, color: '#a16207', maxHealth: 300, spawnTypes: ['worker'] },
   tree: { name: 'Дерево', width: 30, height: 80, color: '#00ff00' },
-  castle: { name: 'Замок', width: 200, height: 160, color: '#6b7280', maxHealth: 1000, spawnTypes: ['warrior'] },
+  castle: { name: 'Замок', width: 200, height: 160, color: '#6b7280', maxHealth: 1000, spawnTypes: ['warrior', 'archer'] },
 }
 
 export const UNIT_TYPES: Record<string, UnitType> = {
-  worker: { name: 'Рабочий', width: 24, height: 24, color: '#0000ff', speedPxPerSecond: 80, maxHealth: 80, damage: 5, attackSpeed: 5, terrain: 'land' },
-  warrior: { name: 'Воин', width: 32, height: 32, color: '#ff0000', speedPxPerSecond: 150, maxHealth: 150, damage: 20, attackSpeed: 10, terrain: 'land' },
-  boat: { name: 'Лодка', width: 30, height: 30, color: '#38bdf8', speedPxPerSecond: 110, maxHealth: 100, damage: 8, attackSpeed: 6, terrain: 'water' },
+  worker: { name: 'Рабочий', width: 24, height: 24, color: '#0000ff', speedPxPerSecond: 80, maxHealth: 80, damage: 5, attackRange: 5, attackSpeed: 5, terrain: 'land' },
+  warrior: { name: 'Воин', width: 32, height: 32, color: '#ff0000', speedPxPerSecond: 150, maxHealth: 150, damage: 20, attackRange: 5, attackSpeed: 10, terrain: 'land' },
+  archer: { name: 'Лучник', width: 28, height: 28, color: '#f59e0b', speedPxPerSecond: 120, maxHealth: 90, damage: 12, attackRange: 150, attackSpeed: 7, terrain: 'land' },
+  boat: { name: 'Лодка', width: 30, height: 30, color: '#38bdf8', speedPxPerSecond: 110, maxHealth: 100, damage: 8, attackRange: 5, attackSpeed: 6, terrain: 'water' },
 }
 
 export const START_OBJECTS: StaticObject[] = [
