@@ -1,4 +1,5 @@
 import { areEnemies } from './diplomacy'
+import { directions } from './types'
 import { OBJECT_TYPES, UNIT_TYPES } from './config'
 import { canPlace, canTravel, findRoute } from './navigation'
 import type { AttackCommand, Point, StaticObject, Unit, UnitCommand } from './types'
@@ -43,6 +44,12 @@ function walk(state: GameState, unit: Unit, command: UnitCommand, target: Point,
   if (!canTravel(state, unit.position, next, unit)) {
     delete command.route
     return false
+  }
+  const stepX = next.x - unit.position.x
+  const stepY = next.y - unit.position.y
+  if (stepX || stepY) {
+    const sector = Math.round(Math.atan2(stepY, stepX) / (Math.PI / 4))
+    unit.direction = directions[(sector + 8) % 8]
   }
   unit.position = { ...next }
   if (distance <= step) command.route.shift()

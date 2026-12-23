@@ -45,8 +45,12 @@ export interface StaticObject extends GameObject {
   health?: number
 }
 
+export const directions = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const
+export type Direction = typeof directions[number]
+
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
+  direction?: Direction
   cooldown?: number
   groupId: number
   health: number

@@ -27,7 +27,7 @@
         <GameObject
             v-for="u in game.units"
             :key="u.id"
-            class="unit"
+            :direction="u.direction"
             :object="u"
             @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
@@ -308,16 +308,12 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.unit {
-  border-radius: 50%;
-}
-
 .placement-preview {
   position: absolute;
   pointer-events: none;
   border: 3px solid #82ff93;
   background: rgb(66 225 90 / 25%);
-  z-index: 1;
+  z-index: 100000;
 }
 
 .placement-preview.blocked {
@@ -326,6 +322,7 @@ onUnmounted(() => {
 }
 
 .target-mark {
+  z-index: 100000;
   position: absolute;
   width: 16px;
   height: 16px;
