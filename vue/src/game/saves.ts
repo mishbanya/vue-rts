@@ -1,4 +1,5 @@
 import type { GameState } from '../store/game'
+import { alignBuildingBases } from './placement'
 
 export const slots = [1, 2, 3] as const
 
@@ -21,5 +22,5 @@ export function loadMatch(slot: number): GameState {
       !Array.isArray(state.usedUnitIds) || !Array.isArray(state.usedBuildingIds)) {
     throw new Error('Несовместимый формат сохранения.')
   }
-  return state
+  return state.turnNumber === undefined ? alignBuildingBases(state) : state
 }

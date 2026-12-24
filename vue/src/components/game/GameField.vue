@@ -15,7 +15,7 @@
         <div v-for="cell in waterCells" :key="cell.key" class="water-cell"
              :style="{ left: cell.x + 'px', top: cell.y + 'px', width: game.map.cell + 'px', height: game.map.cell + 'px' }" />
         <GameObject
-            v-for="o in game.objects"
+            v-for="o in visibleObjects"
             :key="o.id"
             :object="o"
             @contextmenu.prevent.stop="orderAtObject($event, o)"
@@ -25,7 +25,7 @@
             @select="select(o.id)"/>
 
         <GameObject
-            v-for="u in game.units"
+            v-for="u in visibleUnits"
             :key="u.id"
             :direction="u.direction"
             :object="u"
@@ -35,6 +35,15 @@
             :group-color="store.getters['game/group'](u.groupId)?.color"
             @select="(event) => select(u.id, event.shiftKey)"/>
 
+        <GameObject
+            v-for="o in rememberedBuildings"
+            :key="`memory-${o.id}`"
+            class="remembered-building"
+            :object="o"
+            :type="OBJECT_TYPES[o.type]"
+            :selected="false"
+            :group-color="store.getters['game/group'](o.groupId)?.color" />
+
         <div v-if="preview" class="placement-preview" :class="{ blocked: !preview.valid }"
              :style="preview.style" />
         <div
@@ -42,6 +51,9 @@
             :key="index"
             class="target-mark"
             :style="{ left: cmd.target.x + 'px', top: cmd.target.y + 'px' }" />
+        <div v-for="cell in fogCells" :key="cell.key" class="fog-cell"
+             :class="{ explored: cell.explored }"
+             :style="{ left: cell.x + 'px', top: cell.y + 'px', width: game.map.cell + 'px', height: game.map.cell + 'px' }" />
       </div>
     </div>
   </div>
@@ -56,6 +68,7 @@ import { areEnemies } from '@/game/diplomacy'
 import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
+import { isVisible } from '@/game/vision'
 import type { GameObject as Entity, MoveCommand, Point, Unit } from '@/game/types'
 
 // перетаскивание камеры средней кнопкой мыши
@@ -68,6 +81,21 @@ let dragCurrent: Point = { x: 0, y: 0 }
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
+const visibleObjects = computed(() => game.value.objects.filter(object => isVisible(game.value, game.value.activeNationId, object)))
+const visibleUnits = computed(() => game.value.units.filter(unit => isVisible(game.value, game.value.activeNationId, unit)))
+const rememberedBuildings = computed(() => Object.values(game.value.visibility[game.value.activeNationId]?.knownBuildings ?? {})
+  .filter(object => !isVisible(game.value, game.value.activeNationId, object) && !game.value.objects.some(current => current.id === object.id && isVisible(game.value, game.value.activeNationId, current))))
+const fogCells = computed(() => {
+  const vision = game.value.visibility[game.value.activeNationId]
+  const visible = new Set(vision?.visible ?? [])
+  const explored = new Set(vision?.explored ?? [])
+  const cols = game.value.map.terrain[0]?.length ?? 0
+  return game.value.map.terrain.flatMap((row, y) => row.flatMap((_, x) => {
+    const key = y * cols + x
+    return visible.has(key) ? [] : [{ key, x: x * game.value.map.cell - game.value.map.width / 2,
+      y: y * game.value.map.cell - game.value.map.height / 2, explored: explored.has(key) }]
+  }))
+})
 const select = (id: number | null, append = false) => store.dispatch('game/select', { id, append })
 const screenView = ref<HTMLElement | null>(null)
 const camera = reactive({ x: 0, y: 0 })
@@ -130,11 +158,14 @@ const preview = computed(() => {
 })
 
 const orderAtObject = (event: MouseEvent, target: Entity) => {
-  if (target.groupId !== undefined && target.groupId !== game.value.activeNationId) {
+  if (!isVisible(game.value, game.value.activeNationId, target)) return
+  if (OBJECT_TYPES[target.type]?.resource) {
+    store.dispatch('game/gatherSelected', { targetId: target.id, append: event.shiftKey })
+  } else if (target.type === 'warehouse' && target.groupId === game.value.activeNationId) {
+    store.dispatch('game/deliverSelected', { warehouseId: target.id, append: event.shiftKey })
+  } else if (target.groupId !== undefined && target.groupId !== game.value.activeNationId) {
     if (!areEnemies(game.value, game.value.activeNationId, target.groupId)) return
     store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
-  } else if (target.type === 'warehouse' && selectedUnits.value.some(unit => unit.cargo)) {
-    store.dispatch('game/deliverSelected', { warehouseId: target.id, append: event.shiftKey })
   } else {
     moveSelected(event)
   }
@@ -255,9 +286,11 @@ const tick = (time: number) => {
   const secondsPassed = Math.min((time - lastTime) / MILLIS_IN_SECOND, MAX_FRAME_SECONDS)
   lastTime = time
 
-  dragCamera()
-  moveCamera(secondsPassed)
-  store.dispatch('game/advanceFrame', secondsPassed)
+  if (game.value.status === 'running') {
+    dragCamera()
+    moveCamera(secondsPassed)
+    store.dispatch('game/advanceFrame', secondsPassed)
+  }
 
   frameId = requestAnimationFrame(tick)
 }
@@ -333,6 +366,9 @@ onUnmounted(() => {
   border-radius: 50%;
   pointer-events: none;
 }
+.remembered-building { opacity: 0.45; pointer-events: none; }
+.fog-cell { position: absolute; background: #080e14; pointer-events: none; }
+.fog-cell.explored { background: rgba(8, 14, 20, 0.66); }
 
 .building {
   cursor: crosshair;

@@ -24,21 +24,31 @@
         <div>Скорость передвижения: {{ unitSpeed }}</div>
         <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
+        <div v-if="unit.type === 'worker'">Груз: {{ Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0) }} / {{ unit.cargoCapacity ?? 10 }}</div>
+        <ResourceList v-if="unit.type === 'worker'" :values="unit.cargo" />
+        <div v-if="unit.type === 'worker'">Ресурсы нации пополняются после разгрузки на складе.</div>
+        <div v-if="owned">{{ game.usedUnitIds.includes(unit.id) ? 'Приказ в этом ходу уже выдан' : 'Можно отдать приказ' }}</div>
       </template>
+      <div v-if="selectedStock !== undefined">Остаток: {{ selectedStock }}</div>
       <button v-if="unit && owned" @click="store.dispatch('game/destroySelectedUnit')">Самоуничтожение</button>
-      <button
-          v-for="type in owned ? selectedType?.spawnTypes : []"
-          :key="type"
-          type="button"
-          @click="store.dispatch('game/spawnUnit', type)"
-          >
-        Создать: {{UNIT_TYPES[type].name}}
-      </button>
+      <div v-for="offer in offers" :key="offer.type">
+        <div>Стоимость найма — <ResourceList :values="UNIT_TYPES[offer.type].cost!" /></div>
+        <button :disabled="!!offer.error" @click="store.dispatch('game/spawnUnit', offer.type)">
+          Нанять · {{ UNIT_TYPES[offer.type].name }}
+        </button>
+        <p v-if="offer.error" role="status" class="warning">{{ offer.error }}</p>
+      </div>
+      <div v-if="owned && selected.type === 'market'">
+        <p v-if="marketError" role="status" class="warning">{{ marketError }}</p>
+        <MarketPanel v-else :key="selected.id" />
+      </div>
+      <p v-if="owned && selected.type === 'warehouse'">Сюда рабочие доставляют ресурсы нации.</p>
     </template>
     <template v-else>
       <div>ЛКМ — выбрать</div>
       <div>Shift + ЛКМ — добавить к выделению</div>
       <div>ПКМ по карте — идти, по противнику — атаковать</div>
+      <div>ПКМ по дереву или залежи — добывать рабочим</div>
       <div>Курсор к краю экрана — камера</div>
       <div>Зажать колёсико — двигать камеру</div>
       <div>Прокрутить колёсико — изменить масштаб</div>
@@ -50,9 +60,14 @@
 import { computed } from 'vue'
 import { useStore } from 'vuex'
 import {OBJECT_TYPES, UNIT_TYPES} from '@/game/config'
+import { buildingActionError, recruitment } from '@/game/economy'
+import type { GameState } from '@/store/game'
 import type { StaticObject, Unit } from '@/game/types'
+import MarketPanel from './MarketPanel.vue'
+import ResourceList from './ResourceList.vue'
 
-const store = useStore()
+const store = useStore<{ game: GameState }>()
+const game = computed(() => store.state.game)
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
 const owned = computed(() => selected.value?.groupId === store.state.game.activeNationId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
@@ -66,12 +81,24 @@ const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speed
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']
   if (command?.type === 'deliver') return 'Доставляет груз'
+  if (command?.type === 'gather') {
+    if (command.phase === 'warehouse') return 'Несёт ресурсы на склад'
+    return command.phase === 'harvest' ? 'Добывает ресурсы' : 'Идёт к источнику'
+  }
   if (command?.type === 'attack') return command.destination ? 'Преследует цель' : 'Атакует'
   return command ? 'Движется' : 'Стоит'
 })
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])
-const selectedType = computed(() => unitType.value ?? (selected.value && OBJECT_TYPES[selected.value.type]))
+const offers = computed(() => {
+  const building = selected.value
+  if (!building || !owned.value || unit.value) return []
+  return (OBJECT_TYPES[building.type].spawnTypes ?? []).map(type => ({
+    type, error: recruitment(game.value, building, type).error,
+  }))
+})
+const marketError = computed(() => selected.value && buildingActionError(game.value, selected.value))
 const currentHealth = computed(() => selected.value?.health)
+const selectedStock = computed(() => selected.value && 'stock' in selected.value ? selected.value.stock : undefined)
 const maxHealth = computed(() =>
     unitType.value?.maxHealth ??
     (selected.value

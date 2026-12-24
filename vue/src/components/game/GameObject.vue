@@ -1,5 +1,5 @@
 <template>
-  <div class="game-object" :class="{ selected, unit, flat: !model }" :style="style"
+  <div class="game-object" :class="{ selected, unit, flat: !model }" :title="type.name" :style="style"
     @mousedown.left.stop="emit('select', $event)">
     <svg v-if="model" class="model" width="2" height="2" viewBox="-1 -1 2 2"
       :style="{ transform: inverse }" stroke-linejoin="round" stroke-linecap="round">
