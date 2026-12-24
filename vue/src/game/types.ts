@@ -88,6 +88,7 @@ export interface DeliverCommand {
 export interface GatherCommand {
   type: 'gather'
   targetId: number
+  warehouseId?: number
   phase?: 'source' | 'harvest' | 'warehouse'
   progress?: number
   destination?: Point

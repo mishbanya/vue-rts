@@ -1,4 +1,5 @@
 import { OBJECT_TYPES, UNIT_TYPES } from './config'
+import { coveredCells } from './navigation'
 import type { GameObject, StaticObject } from './types'
 import type { GameState } from '../store/game'
 
@@ -10,59 +11,85 @@ export interface NationVision {
 
 const cellId = (state: GameState, x: number, y: number) => y * state.map.terrain[0].length + x
 
-function coveredCells(state: GameState, entity: GameObject): number[] {
-  const type = UNIT_TYPES[entity.type] ?? OBJECT_TYPES[entity.type]
-  const width = type?.width ?? state.map.cell
-  const height = type?.height ?? state.map.cell
-  const firstX = Math.floor((entity.position.x - width / 2 + state.map.width / 2) / state.map.cell)
-  const lastX = Math.floor((entity.position.x + width / 2 + state.map.width / 2 - 0.001) / state.map.cell)
-  const firstY = Math.floor((entity.position.y - height / 2 + state.map.height / 2) / state.map.cell)
-  const lastY = Math.floor((entity.position.y + height / 2 + state.map.height / 2 - 0.001) / state.map.cell)
-  const cells: number[] = []
-  for (let y = firstY; y <= lastY; y++) for (let x = firstX; x <= lastX; x++) {
-    if (state.map.terrain[y]?.[x] !== undefined) cells.push(cellId(state, x, y))
-  }
-  return cells
+export function isVisible(state: GameState, nationId: number, entity: GameObject, visible?: ReadonlySet<number>): boolean {
+  if (entity.groupId === nationId) return true
+  const cells = coveredCells(state.map, entity)
+  return visible ? cells.some(id => visible.has(id)) : cells.some(id => state.visibility[nationId]?.visible.includes(id))
 }
 
-export function isVisible(state: GameState, nationId: number, entity: GameObject): boolean {
-  if (entity.groupId === nationId) return true
-  const visible = state.visibility[nationId]?.visible ?? []
-  return coveredCells(state, entity).some(id => visible.includes(id))
+function sightOffsets(radius: number) {
+  const offsets = []
+  for (let dy = -radius; dy <= radius; dy++) {
+    const limit = Math.floor(Math.sqrt(radius * radius - dy * dy))
+    for (let dx = -limit; dx <= limit; dx++) offsets.push({ dx, dy })
+  }
+  return offsets
+}
+
+const unitSight = sightOffsets(4)
+const buildingSight = sightOffsets(3)
+
+function reveal(state: GameState, entity: GameObject, visible: Set<number>) {
+  const { width, height, cell, terrain } = state.map
+  const col = Math.floor((entity.position.x + width / 2) / cell)
+  const row = Math.floor((entity.position.y + height / 2) / cell)
+  const offsets = UNIT_TYPES[entity.type] ? unitSight : buildingSight
+  for (const { dx, dy } of offsets) {
+    const x = col + dx, y = row + dy
+    if (terrain[y]?.[x] !== undefined) visible.add(cellId(state, x, y))
+  }
+}
+
+function rememberBuildings(state: GameState, nationId: number, visible: Set<number>, buildings: Map<number, StaticObject>) {
+  const known = { ...state.visibility[nationId]?.knownBuildings }
+  for (const object of buildings.values()) {
+    if (object.groupId === nationId || !isVisible(state, nationId, object, visible)) continue
+    known[object.id] = { ...object, position: { ...object.position } }
+  }
+  for (const object of Object.values(known)) {
+    if (!buildings.has(object.id) && isVisible(state, nationId, object, visible)) delete known[object.id]
+  }
+  return known
 }
 
 export function refreshVisibility(state: GameState) {
-  const cols = state.map.terrain[0]?.length ?? 0
-  const rows = state.map.terrain.length
-  if (!cols || !rows) return
-  for (const nation of state.nations) {
-    const previous = state.visibility[nation.id]
-    const explored = new Set(previous?.explored ?? [])
-    const visible = new Set<number>()
-    const knownBuildings = { ...(previous?.knownBuildings ?? {}) }
-    for (const entity of [...state.units, ...state.objects]) {
-      if (entity.groupId !== nation.id) continue
-      const radius = state.units.some(unit => unit.id === entity.id) ? 4 : 3
-      const centerX = Math.floor((entity.position.x + state.map.width / 2) / state.map.cell)
-      const centerY = Math.floor((entity.position.y + state.map.height / 2) / state.map.cell)
-      for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
-        const x = centerX + dx, y = centerY + dy
-        if (x >= 0 && x < cols && y >= 0 && y < rows && dx * dx + dy * dy <= radius * radius) {
-          const id = cellId(state, x, y)
-          visible.add(id); explored.add(id)
-        }
-      }
-    }
-    for (const object of state.objects) {
-      if (object.groupId === nation.id || !OBJECT_TYPES[object.type] || object.groupId === undefined) continue
-      if (coveredCells(state, object).some(id => visible.has(id))) {
-        knownBuildings[object.id] = { ...object, position: { ...object.position } }
-      }
-    }
-    for (const [id, object] of Object.entries(knownBuildings)) {
-      if (coveredCells(state, object).some(cell => visible.has(cell)) &&
-          !state.objects.some(current => current.id === Number(id))) delete knownBuildings[Number(id)]
-    }
-    state.visibility[nation.id] = { explored: [...explored], visible: [...visible], knownBuildings }
+  const sight = new Map(state.nations.map(nation => [nation.id, new Set<number>()]))
+  const buildings = new Map<number, StaticObject>()
+  for (const entity of [...state.units, ...state.objects]) {
+    if (entity.groupId === undefined) continue
+    const visible = sight.get(entity.groupId)
+    if (visible) reveal(state, entity, visible)
+    if (OBJECT_TYPES[entity.type]) buildings.set(entity.id, entity)
   }
+  for (const [id, visible] of sight) {
+    const explored = new Set(state.visibility[id]?.explored)
+    for (const cell of visible) explored.add(cell)
+    state.visibility[id] = {
+      explored: [...explored], visible: [...visible],
+      knownBuildings: rememberBuildings(state, id, visible, buildings),
+    }
+  }
+}
+
+// Объединяем соседние клетки с одинаковым туманом в одну полосу в пределах строки.
+export function fogStrips(map: GameState['map'], vision?: NationVision) {
+  const cols = map.terrain[0]?.length ?? 0
+  const cells = new Uint8Array(cols * map.terrain.length)
+  for (const id of vision?.explored ?? []) cells[id] = 1
+  for (const id of vision?.visible ?? []) cells[id] = 2
+  const strips = []
+  let start = 0
+  for (let end = 1; end <= cells.length; end++) {
+    if (end % cols && cells[start] === cells[end]) continue
+    if (cells[start] !== 2) {
+      strips.push({
+        key: start, explored: cells[start] === 1,
+        x: start % cols * map.cell - map.width / 2,
+        y: Math.floor(start / cols) * map.cell - map.height / 2,
+        width: (end - start) * map.cell,
+      })
+    }
+    start = end
+  }
+  return strips
 }

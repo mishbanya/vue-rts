@@ -14,6 +14,125 @@ const game = (await load('store/game.ts')).default
 const map = () => ({ width: 500, height: 500, cell: 50, terrain: Array.from({ length: 10 }, () => Array(10).fill('land')) })
 const worker = (id, x, y) => ({ id, type: 'worker', position: { x, y }, groupId: 1, health: 80 })
 
+test('editor preview matches placement, including the whole footprint and terrain', async () => {
+  const { createScenario } = await load('game/scenario.ts')
+  const { editorPlacement, editCell } = await load('game/editor.ts')
+  const scenario = createScenario('preview', 8)
+  const point = { x: -99, y: -70 }
+  const preview = tool => editorPlacement(scenario, point, tool, 10)
+  assert.equal(preview('water'), undefined)
+  assert.equal(preview('boat').valid, false)
+  assert.equal(preview('worker').valid, true)
+  const castle = preview('castle')
+  assert.equal(castle.valid, true)
+  assert.equal(editCell(scenario, point, 'castle', 1, 10), undefined)
+  assert.deepEqual(scenario.objects[0].position, castle.position)
+  assert.equal(preview('worker').valid, false)
+  assert.equal(editorPlacement(scenario, { x: 45, y: 45 }, 'house', 10).valid, false)
+  assert.equal(editorPlacement(scenario, { x: 110, y: 110 }, 'castle', 10).valid, false)
+  assert.equal(editorPlacement(scenario, { x: 110, y: 110 }, 'forest', 0).valid, false)
+})
+
+test('an archer can fire across a channel while a warrior keeps its unused action', () => {
+  const archer = { ...worker(1, -75, 25), type: 'archer', health: 90 }
+  const warrior = { ...worker(2, -75, -25), type: 'warrior', health: 150 }
+  const target = { ...worker(3, 75, 25), groupId: 2 }
+  const terrain = map()
+  for (const row of terrain.terrain) row[5] = 'water'
+  const state = game.state()
+  Object.assign(state, { map: terrain, objects: [], units: [archer, warrior, target], selectedIds: [1, 2] })
+  vision.refreshVisibility(state)
+  const m = game.mutations
+  m.ATTACK_SELECTED(state, { targetId: 3 })
+  assert.deepEqual(state.usedUnitIds, [1])
+  m.ADVANCE_FRAME(state, 0.1)
+  assert.equal(state.units[2].health, 68)
+  assert.deepEqual(state.units[0].position, archer.position)
+  assert.equal(state.units[0].direction, 'E')
+  m.TOGGLE_PAUSE(state)
+  m.ADVANCE_FRAME(state, 8)
+  m.TOGGLE_PAUSE(state)
+  m.END_TURN(state)
+  m.ADVANCE_FRAME(state, 8)
+  assert.equal(state.units[0].cooldown, 7)
+  m.END_TURN(state)
+  m.END_TURN(state)
+  m.ADVANCE_FRAME(state, 7)
+  assert.equal(state.units[2].health, 56)
+  m.FORM_ALLIANCE(state, 2)
+  assert.equal(state.commands[1], undefined)
+  m.ATTACK_SELECTED(state, { targetId: 3 })
+  assert.equal(state.commands[2], undefined)
+})
+
+test('an archer pursues a retreating unit and stops at bow range', () => {
+  const state = game.state()
+  const archer = { ...worker(1, -125, 25), type: 'archer' }
+  const enemy = { ...worker(2, 25, 25), groupId: 2 }
+  Object.assign(state, { map: map(), units: [archer, enemy], objects: [], selectedIds: [1] })
+  vision.refreshVisibility(state)
+  game.mutations.ATTACK_SELECTED(state, { targetId: 2 })
+  game.mutations.ADVANCE_FRAME(state, 0.1)
+  enemy.position.x = 175
+  game.mutations.ADVANCE_FRAME(state, 2)
+  assert.equal(archer.position.x, 175 - 150 - 14 - 12)
+  game.mutations.ADVANCE_FRAME(state, 5)
+  assert.equal(enemy.health, 56)
+})
+
+test('warrior and archer destroy a building at their own ranges and credit one kill', () => {
+  for (const [type, range, damage, radius] of [['warrior', 5, 20, 16], ['archer', 150, 12, 14]]) {
+    const state = game.state()
+    const unit = { ...worker(1, -125, 25), type }
+    const house = { id: 2, type: 'house', position: { x: 100, y: 0 }, groupId: 2, health: damage }
+    Object.assign(state, { map: map(), units: [unit], objects: [house], selectedIds: [1] })
+    vision.refreshVisibility(state)
+    game.mutations.ATTACK_SELECTED(state, { targetId: 2 })
+    for (let frame = 0; frame < 20; frame++) game.mutations.ADVANCE_FRAME(state, 0.1)
+    assert.equal(unit.position.x, 50 - radius - range)
+    assert.equal(state.objects.length, 0)
+    assert.equal(state.statistics[1].buildingsDestroyed, 1)
+    assert.equal(state.winnerId, 1)
+    assert.equal(state.visibility[1].knownBuildings[2], undefined)
+  }
+})
+
+test('visibility stays stable until a scout changes cells and fog strips respect row boundaries', () => {
+  const state = game.state()
+  const initial = state.visibility[1]
+  game.mutations.ADVANCE_FRAME(state, 0.1)
+  assert.equal(state.visibility[1], initial)
+  game.mutations.MOVE_TO(state, { unitId: 7, target: { x: 0, y: -100 } })
+  game.mutations.ADVANCE_FRAME(state, 0.1)
+  assert.notEqual(state.visibility[1], initial)
+  const after = state.visibility[1]
+  game.mutations.ADVANCE_FRAME(state, 0.1)
+  assert.equal(state.visibility[1], after)
+  const fog = vision.fogStrips(map(), { visible: [0, 3], explored: [0, 1, 2, 3] })
+  assert.equal(fog.length, 11)
+  assert.deepEqual(fog.slice(0, 3).map(strip => [strip.key, strip.width, strip.explored]),
+    [[1, 100, true], [4, 300, false], [10, 500, false]])
+})
+
+test('workers share a finite source and deliver full and partial loads only once', () => {
+  const state = game.state()
+  const source = { id: 4, type: 'forest', position: { x: 25, y: 25 }, stock: 23 }
+  const warehouse = { id: 3, type: 'warehouse', position: { x: -150, y: 0 }, groupId: 1, health: 350 }
+  Object.assign(state, {
+    map: map(), units: [worker(1, -25, 25), worker(2, 25, -25)], objects: [warehouse, source],
+    selectedIds: [1, 2], victory: { mode: 'economy', gold: 1000 },
+  })
+  vision.refreshVisibility(state)
+  const wood = state.balances[1].wood
+  game.mutations.GATHER_SELECTED(state, { targetId: 4 })
+  assert.deepEqual(state.usedUnitIds, [1, 2])
+  for (let frame = 0; frame < 500; frame++) game.mutations.ADVANCE_FRAME(state, 0.1)
+  assert.deepEqual(state.commands, {})
+  assert.equal(state.balances[1].wood, wood + 23)
+  assert.equal(state.statistics[1].collected.wood, 23)
+  assert.deepEqual(state.objects, [warehouse])
+})
+
 test('starting a scenario copies the setup and clears the previous session', async () => {
   const { createScenario } = await load('game/scenario.ts')
   const scenario = createScenario('islands', 12)

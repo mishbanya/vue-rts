@@ -1,23 +1,30 @@
 <template>
   <div class="viewport">
-    <div class="board" :style="{ width: side * 32 + 'px', height: side * 32 + 'px' }" @click="paint">
+    <div class="board" :style="{ width: side * 32 + 'px', height: side * 32 + 'px' }"
+      @mousemove="cursor = pointAt($event)" @mouseleave="cursor = undefined" @click="emit('paint', pointAt($event))">
       <div v-for="(row, y) in scenario.map.terrain" :key="y" class="row">
         <span v-for="(cell, x) in row" :key="x" :class="{ water: cell === 'water' }" />
       </div>
       <div v-for="item in markers" :key="item.id" class="marker" :style="item.style" :title="item.label">
         {{ item.label }}
       </div>
+      <PlacementPreview v-if="preview" :placement="preview" :scale="32 / scenario.map.cell"
+        :origin="{ x: scenario.map.width / 2, y: scenario.map.height / 2 }" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import PlacementPreview from './PlacementPreview.vue'
+import { editorPlacement } from '@/game/editor'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import type { Scenario } from '@/game/scenario'
 import type { Point } from '@/game/types'
 
-const props = defineProps<{ scenario: Scenario }>()
+const props = defineProps<{ scenario: Scenario; brush: string; stock: number }>()
+const cursor = ref<Point>()
+const preview = computed(() => cursor.value && editorPlacement(props.scenario, cursor.value, props.brush, props.stock))
 const emit = defineEmits<{ paint: [point: Point] }>()
 const side = computed(() => props.scenario.map.terrain.length)
 const markers = computed(() => [...props.scenario.objects, ...props.scenario.units].map(entity => {
@@ -34,18 +41,18 @@ const markers = computed(() => [...props.scenario.objects, ...props.scenario.uni
   }
 }))
 
-function paint(event: MouseEvent) {
+function pointAt(event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  emit('paint', {
+  return {
     x: ((event.clientX - rect.left) / rect.width - 0.5) * props.scenario.map.width,
     y: ((event.clientY - rect.top) / rect.height - 0.5) * props.scenario.map.height,
-  })
+  }
 }
 </script>
 
 <style scoped>
 .viewport { overflow: auto; min-height: 0; }
-.board { position: relative; cursor: crosshair; }
+.board { position: relative; cursor: crosshair; overflow: hidden; }
 .row { display: flex; }
 .row span { width: 32px; height: 32px; background: #537b47; border: 1px solid #ffffff26; }
 .row .water { background: #256d9d; }

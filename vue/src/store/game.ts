@@ -1,6 +1,6 @@
 import type { Commit } from 'vuex'
 import { buildingPlacement } from '@/game/placement'
-import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
+import { advanceFrame, enqueue, planApproach, removeEntity } from '@/game/simulation'
 import { loadMatch, saveMatch } from '@/game/saves'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingActionError, pay, quoteTrade, recruitment, shortage, type Trade } from '@/game/economy'
@@ -11,7 +11,7 @@ import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
 import { findRoute, findTargetPoints } from '@/game/navigation'
 import { isVisible, refreshVisibility, type NationVision } from '@/game/vision'
-import type {GameObject, Unit, UnitCommand, MoveCommand, Point, StaticObject} from '@/game/types'
+import type { GameObject, UnitCommand, MoveCommand, Point } from '@/game/types'
 
 interface BuildPlan {
   type: string
@@ -56,22 +56,27 @@ function initialState(scenario: Scenario = standardScenario) {
 
 export type GameState = ReturnType<typeof initialState>
 
-const selectedUnits = (state: GameState) =>
-  state.units.filter(unit => unit.groupId === state.activeNationId && state.selectedIds.includes(unit.id))
+function selectedUnits(state: GameState) {
+  const selected = new Set(state.selectedIds)
+  return state.units.filter(unit => unit.groupId === state.activeNationId && selected.has(unit.id))
+}
+
+function availableUnits(state: GameState) {
+  const used = new Set(state.usedUnitIds)
+  return selectedUnits(state).filter(unit => !used.has(unit.id))
+}
+
+function retainUsedIds(ids: number[], entities: GameObject[], resetNation?: number) {
+  if (!ids?.length) return []
+  const existing = new Set<number>()
+  for (const entity of entities) {
+    if (resetNation === undefined || entity.groupId !== resetNation) existing.add(entity.id)
+  }
+  return [...new Set(ids)].filter(id => existing.has(id))
+}
 
 const selectedUnit = (state: GameState) =>
   state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
-
-function canReachObject(state: GameState, unit: Unit, object: GameObject): boolean {
-  const actor = UNIT_TYPES[unit.type]
-  const target = UNIT_TYPES[object.type] ?? OBJECT_TYPES[object.type]
-  const dx = (actor.width + target.width) / 2 + 5
-  const dy = (actor.height + target.height) / 2 + 5
-  if (Math.abs(unit.position.x - object.position.x) <= dx &&
-      Math.abs(unit.position.y - object.position.y) <= dy) return true
-  return [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]
-    .some(([x, y]) => Boolean(findRoute(state, unit, { x: object.position.x + x * dx, y: object.position.y + y * dy })))
-}
 
 const commitAction = (mutation: string) => ({ commit }: { commit: Commit }, payload?: unknown) =>
   commit(mutation, payload)
@@ -138,9 +143,10 @@ export default {
       Object.assign(state, { turnNumber: 1, usedBuildingIds: [], usedUnitIds: [], visibility: {}, statistics: {} }, saved)
       state.activeNationId = state.nations.some(nation => nation.id === saved.activeNationId)
         ? saved.activeNationId : firstNationId(state)
-      state.usedUnitIds = [...new Set((state.usedUnitIds ?? []).filter(id => state.units.some(unit => unit.id === id)))]
-      state.usedBuildingIds = [...new Set((state.usedBuildingIds ?? []).filter(id => state.objects.some(object => object.id === id)))]
-      state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.activeNationId))
+      state.usedUnitIds = retainUsedIds(state.usedUnitIds, state.units)
+      state.usedBuildingIds = retainUsedIds(state.usedBuildingIds, state.objects)
+      const owned = new Set(selectedUnits(state).map(unit => unit.id))
+      state.selectedIds = state.selectedIds.filter(id => owned.has(id))
       if (state.buildPlan?.groupId !== state.activeNationId) state.buildPlan = null
       state.visibility ??= {}
       if (!Object.keys(state.visibility ?? {}).length) refreshVisibility(state)
@@ -150,10 +156,14 @@ export default {
       Object.assign(state, initialState(scenario))
     },
     DECLARE_RIVALRY(state: GameState, id: number) {
-      if (state.status === 'running') setRelation(state, id, 'enemy')
+      if (state.status !== 'running') return
+      setRelation(state, id, 'enemy')
+      checkVictory(state)
     },
     FORM_ALLIANCE(state: GameState, id: number) {
-      if (state.status === 'running') setRelation(state, id, 'ally')
+      if (state.status !== 'running') return
+      setRelation(state, id, 'ally')
+      checkVictory(state)
     },
     TOGGLE_PAUSE(state: GameState) {
       if (state.status === 'finished') return
@@ -166,10 +176,8 @@ export default {
       if (!order.length) return
       state.activeNationId = order[(order.indexOf(state.activeNationId) + 1) % order.length]
       state.turnNumber++
-      state.usedBuildingIds = state.usedBuildingIds.filter(id =>
-        state.objects.some(object => object.id === id && object.groupId !== state.activeNationId))
-      state.usedUnitIds = state.usedUnitIds.filter(id =>
-        state.units.some(unit => unit.id === id && unit.groupId !== state.activeNationId))
+      state.usedBuildingIds = retainUsedIds(state.usedBuildingIds, state.objects, state.activeNationId)
+      state.usedUnitIds = retainUsedIds(state.usedUnitIds, state.units, state.activeNationId)
       state.selectedId = null
       state.selectedIds = []
       state.buildPlan = null
@@ -213,23 +221,23 @@ export default {
       if (state.status !== 'running') return
       const unit = state.units.find(unit => unit.id === unitId)
       if (unit?.groupId === state.activeNationId && !state.usedUnitIds.includes(unitId)) {
-        const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
-        if (!findRoute(state, unit, command.target)) return
-        enqueue(state, unitId, command, append)
+        const point = clampToMap(target, state.map)
+        const route = findRoute(state, unit, point)
+        if (!route) return
+        enqueue(state, unitId, { type: 'move', target: point, route }, append)
         state.usedUnitIds.push(unitId)
       }
     },
     MOVE_SELECTED(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
       if (state.status !== 'running') return
-      const units = selectedUnits(state).filter(unit => !state.usedUnitIds.includes(unit.id))
+      const units = availableUnits(state)
       const targets = findTargetPoints(state, units, clampToMap(target, state.map))
       for (const unit of units) {
-        if (state.usedUnitIds.includes(unit.id)) continue
         const unitTarget = targets.get(unit.id)
         if (!unitTarget) continue
-        const command: MoveCommand = { type: 'move', target: unitTarget }
-        if (!findRoute(state, unit, unitTarget)) continue
-        enqueue(state, unit.id, command, append)
+        const route = findRoute(state, unit, unitTarget)
+        if (!route) continue
+        enqueue(state, unit.id, { type: 'move', target: unitTarget, route }, append)
         state.usedUnitIds.push(unit.id)
       }
     },
@@ -237,12 +245,13 @@ export default {
       if (state.status !== 'running') return
       const warehouse = state.objects.find(object => object.id === warehouseId)
       if (warehouse?.type !== 'warehouse' || warehouse.groupId !== state.activeNationId) return
-      for (const unit of selectedUnits(state)) {
+      for (const unit of availableUnits(state)) {
         const cargo = Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0)
-        if (unit.type === 'worker' && cargo > 0 && !state.usedUnitIds.includes(unit.id) && canReachObject(state, unit, warehouse)) {
-          enqueue(state, unit.id, { type: 'deliver', warehouseId }, append)
-          state.usedUnitIds.push(unit.id)
-        }
+        if (unit.type !== 'worker' || !cargo) continue
+        const path = planApproach(state, unit, warehouse)
+        if (!path) continue
+        enqueue(state, unit.id, { type: 'deliver', warehouseId, ...path }, append)
+        state.usedUnitIds.push(unit.id)
       }
     },
     GATHER_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
@@ -252,17 +261,17 @@ export default {
           !isVisible(state, state.activeNationId, source)) return
       const warehouses = state.objects.filter(object => object.type === 'warehouse' && object.groupId === state.activeNationId)
       if (!warehouses.length) return
-      for (const unit of selectedUnits(state)) {
-        if (unit.type !== 'worker' || state.usedUnitIds.includes(unit.id) || !canReachObject(state, unit, source) ||
-            !warehouses.some(warehouse => canReachObject(state, unit, warehouse))) continue
-        enqueue(state, unit.id, { type: 'gather', targetId }, append)
+      for (const unit of availableUnits(state)) {
+        if (unit.type !== 'worker') continue
+        const path = planApproach(state, unit, source)
+        if (!path || !warehouses.some(warehouse => planApproach(state, unit, warehouse))) continue
+        enqueue(state, unit.id, { type: 'gather', targetId, ...path }, append)
         state.usedUnitIds.push(unit.id)
       }
     },
     DESTROY_SELECTED_UNIT(state: GameState) {
       if (state.status !== 'running') return
-      for (const unit of selectedUnits(state)) {
-        if (state.usedUnitIds.includes(unit.id)) continue
+      for (const unit of availableUnits(state)) {
         removeEntity(state, unit.id)
       }
       refreshVisibility(state)
@@ -334,22 +343,17 @@ export default {
     ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
       if (state.status !== 'running') return
       const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
-      if (target?.health === undefined || target.groupId === undefined || !isVisible(state, state.activeNationId, target)) return
-      for (const unit of selectedUnits(state)) {
-        if (state.usedUnitIds.includes(unit.id)) continue
-        if (areEnemies(state, unit.groupId, target.groupId) && canReachObject(state, unit, target)) {
-          enqueue(state, unit.id, { type: 'attack', targetId }, append)
-          state.usedUnitIds.push(unit.id)
-        }
+      if (!target?.health || !areEnemies(state, state.activeNationId, target.groupId) ||
+          !isVisible(state, state.activeNationId, target)) return
+      for (const unit of availableUnits(state)) {
+        const path = planApproach(state, unit, target, UNIT_TYPES[unit.type].attackRange)
+        if (!path) continue
+        enqueue(state, unit.id, { type: 'attack', targetId, ...path }, append)
+        state.usedUnitIds.push(unit.id)
       }
     },
     ADVANCE_FRAME(state: GameState, seconds: number) {
-      if (state.status === 'running') {
-        checkVictory(state)
-        if (state.status !== 'running') return
-        advanceFrame(state, seconds)
-        refreshVisibility(state)
-      }
+      if (advanceFrame(state, seconds)) refreshVisibility(state)
     },
   },
 }

@@ -20,6 +20,7 @@
             :object="o"
             @contextmenu.prevent.stop="orderAtObject($event, o)"
             :type="OBJECT_TYPES[o.type]"
+            :targeted="attackTargets.has(o.id)"
             :selected="o.id === game.selectedId"
             :group-color="store.getters['game/group'](o.groupId)?.color"
             @select="select(o.id)"/>
@@ -31,7 +32,8 @@
             :object="u"
             @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
-            :selected="game.selectedId === u.id || game.selectedIds.includes(u.id)"
+            :targeted="attackTargets.has(u.id)"
+            :selected="game.selectedId === u.id || selectedIds.has(u.id)"
             :group-color="store.getters['game/group'](u.groupId)?.color"
             @select="(event) => select(u.id, event.shiftKey)"/>
 
@@ -44,16 +46,15 @@
             :selected="false"
             :group-color="store.getters['game/group'](o.groupId)?.color" />
 
-        <div v-if="preview" class="placement-preview" :class="{ blocked: !preview.valid }"
-             :style="preview.style" />
+        <PlacementPreview v-if="preview" :placement="preview" />
         <div
             v-for="(cmd, index) in commands"
             :key="index"
             class="target-mark"
             :style="{ left: cmd.target.x + 'px', top: cmd.target.y + 'px' }" />
-        <div v-for="cell in fogCells" :key="cell.key" class="fog-cell"
-             :class="{ explored: cell.explored }"
-             :style="{ left: cell.x + 'px', top: cell.y + 'px', width: game.map.cell + 'px', height: game.map.cell + 'px' }" />
+        <div v-for="strip in fog" :key="strip.key" class="fog-cell"
+             :class="{ explored: strip.explored }"
+             :style="{ left: strip.x + 'px', top: strip.y + 'px', width: strip.width + 'px', height: game.map.cell + 'px' }" />
       </div>
     </div>
   </div>
@@ -64,11 +65,12 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
+import PlacementPreview from './PlacementPreview.vue'
 import { areEnemies } from '@/game/diplomacy'
 import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
-import { isVisible } from '@/game/vision'
+import { fogStrips, isVisible } from '@/game/vision'
 import type { GameObject as Entity, MoveCommand, Point, Unit } from '@/game/types'
 
 // перетаскивание камеры средней кнопкой мыши
@@ -81,21 +83,23 @@ let dragCurrent: Point = { x: 0, y: 0 }
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
-const visibleObjects = computed(() => game.value.objects.filter(object => isVisible(game.value, game.value.activeNationId, object)))
-const visibleUnits = computed(() => game.value.units.filter(unit => isVisible(game.value, game.value.activeNationId, unit)))
-const rememberedBuildings = computed(() => Object.values(game.value.visibility[game.value.activeNationId]?.knownBuildings ?? {})
-  .filter(object => !isVisible(game.value, game.value.activeNationId, object) && !game.value.objects.some(current => current.id === object.id && isVisible(game.value, game.value.activeNationId, current))))
-const fogCells = computed(() => {
-  const vision = game.value.visibility[game.value.activeNationId]
-  const visible = new Set(vision?.visible ?? [])
-  const explored = new Set(vision?.explored ?? [])
-  const cols = game.value.map.terrain[0]?.length ?? 0
-  return game.value.map.terrain.flatMap((row, y) => row.flatMap((_, x) => {
-    const key = y * cols + x
-    return visible.has(key) ? [] : [{ key, x: x * game.value.map.cell - game.value.map.width / 2,
-      y: y * game.value.map.cell - game.value.map.height / 2, explored: explored.has(key) }]
-  }))
+const selectedIds = computed(() => new Set(game.value.selectedIds))
+const attackTargets = computed(() => {
+  const targets = new Set<number>()
+  for (const unit of game.value.units) {
+    if (unit.groupId !== game.value.activeNationId) continue
+    const command = game.value.commands[unit.id]?.[0]
+    if (command?.type === 'attack') targets.add(command.targetId)
+  }
+  return targets
 })
+const vision = computed(() => game.value.visibility[game.value.activeNationId])
+const visibleCells = computed(() => new Set(vision.value?.visible))
+const visible = (entity: Entity) => isVisible(game.value, game.value.activeNationId, entity, visibleCells.value)
+const visibleObjects = computed(() => game.value.objects.filter(visible))
+const visibleUnits = computed(() => game.value.units.filter(visible))
+const rememberedBuildings = computed(() => Object.values(vision.value?.knownBuildings ?? {}).filter(object => !visible(object)))
+const fog = computed(() => fogStrips(game.value.map, vision.value))
 const select = (id: number | null, append = false) => store.dispatch('game/select', { id, append })
 const screenView = ref<HTMLElement | null>(null)
 const camera = reactive({ x: 0, y: 0 })
@@ -143,22 +147,16 @@ const toWorld = (e: MouseEvent): Point => {
 const preview = computed(() => {
   const plan = game.value.buildPlan
   const view = screenView.value
-  if (!view || !plan || !mouse.inside) return
+  if (!view || !plan || !mouse.inside || game.value.status !== 'running') return
   const point = toWorldPoint({
     x: (mouse.x - view.clientWidth / 2) / zoom.value + camera.x,
     y: (mouse.y - view.clientHeight / 2) / zoom.value + camera.y,
   })
-  const { position, size, valid } = buildingPlacement(game.value, plan.type, point)
-  return { valid, style: {
-    left: position.x - size.width / 2 + 'px',
-    top: position.y - size.height / 2 + 'px',
-    width: size.width + 'px',
-    height: size.height + 'px',
-  } }
+  return buildingPlacement(game.value, plan.type, point)
 })
 
 const orderAtObject = (event: MouseEvent, target: Entity) => {
-  if (!isVisible(game.value, game.value.activeNationId, target)) return
+  if (!visible(target)) return
   if (OBJECT_TYPES[target.type]?.resource) {
     store.dispatch('game/gatherSelected', { targetId: target.id, append: event.shiftKey })
   } else if (target.type === 'warehouse' && target.groupId === game.value.activeNationId) {
@@ -343,19 +341,6 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.placement-preview {
-  position: absolute;
-  pointer-events: none;
-  border: 3px solid #82ff93;
-  background: rgb(66 225 90 / 25%);
-  z-index: 100000;
-}
-
-.placement-preview.blocked {
-  border: 3px dashed #ff7676;
-  background: rgb(255 60 60 / 25%);
-}
-
 .target-mark {
   z-index: 100000;
   position: absolute;
@@ -374,7 +359,8 @@ onUnmounted(() => {
   cursor: crosshair;
 }
 
-.building .world-origin {
+.building .world-origin,
+.building :deep(.model) {
   pointer-events: none;
 }
 </style>

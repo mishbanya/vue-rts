@@ -64,7 +64,8 @@
       </form>
       <p role="status">{{ message }}</p>
     </aside>
-    <EditorBoard v-if="draft" :scenario="draft" @paint="message = editCell(draft, $event, brush, owner, stock) ?? ''" />
+    <EditorBoard v-if="draft" :scenario="draft" :brush="brush" :stock="stock"
+      @paint="message = editCell(draft, $event, brush, owner, stock) ?? ''" />
   </main>
 </template>
 

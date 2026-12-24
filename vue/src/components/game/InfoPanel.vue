@@ -85,7 +85,11 @@ const unitAction = computed(() => {
     if (command.phase === 'warehouse') return 'Несёт ресурсы на склад'
     return command.phase === 'harvest' ? 'Добывает ресурсы' : 'Идёт к источнику'
   }
-  if (command?.type === 'attack') return command.destination ? 'Преследует цель' : 'Атакует'
+  if (command?.type === 'attack') {
+    if (command.destination) return 'Преследует цель'
+    const cooldown = unit.value?.cooldown
+    return cooldown ? `Атакует · до удара ${Math.ceil(cooldown)} с` : 'Атакует'
+  }
   return command ? 'Движется' : 'Стоит'
 })
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])
