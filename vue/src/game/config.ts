@@ -38,7 +38,7 @@ export const OBJECT_TYPES: Record<string, ObjectType> = {
   stone: { name: 'Камень', width: 50, height: 50, color: '#707781', resource: 'stone' },
   ore: { name: 'Руда', width: 50, height: 50, color: '#854c39', resource: 'ore' },
   gold: { name: 'Золото', width: 50, height: 50, color: '#c69a2b', resource: 'gold' },
-  tree: { name: 'Дерево', width: 30, height: 80, color: '#00ff00' },
+  tree: { name: 'Дерево', width: 30, height: 80, color: '#00ff00', resource: 'wood' },
 }
 
 export const UNIT_TYPES: Record<string, UnitType> = {
@@ -57,9 +57,9 @@ export const UNIT_TYPES: Record<string, UnitType> = {
 export const START_OBJECTS: StaticObject[] = [
   { id: 1, type: 'house', groupId: 1, health: OBJECT_TYPES.house.maxHealth, position: { x: -200, y: -150 } },
   { id: 2, type: 'house', groupId: 2, health: OBJECT_TYPES.house.maxHealth, position: { x: 350, y: 250 } },
-  { id: 3, type: 'tree', position: { x: 150, y: -300 } },
-  { id: 4, type: 'tree', position: { x: -350, y: 250 } },
-  { id: 5, type: 'tree', position: { x: 550, y: -150 } },
+  { id: 3, type: 'tree', stock: 10, position: { x: 150, y: -300 } },
+  { id: 4, type: 'tree', stock: 10, position: { x: -350, y: 250 } },
+  { id: 5, type: 'tree', stock: 10, position: { x: 550, y: -150 } },
   { id: 6, type: 'castle', groupId: 1, health: OBJECT_TYPES.castle.maxHealth, position: { x: -225, y: 175 } },
   { id: 13, type: 'market', groupId: 1, health: OBJECT_TYPES.market.maxHealth, position: { x: 150, y: -100 } },
   { id: 14, type: 'warehouse', groupId: 1, health: OBJECT_TYPES.warehouse.maxHealth, position: { x: 0, y: 300 } },

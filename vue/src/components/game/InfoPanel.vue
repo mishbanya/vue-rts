@@ -26,6 +26,7 @@
         <div>{{ unitAction }}</div>
         <div v-if="unit.type === 'worker'">Груз: {{ Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0) }} / {{ unit.cargoCapacity ?? 10 }}</div>
         <ResourceList v-if="unit.type === 'worker'" :values="unit.cargo" />
+        <div v-if="unit.type === 'worker'">Ресурсы нации пополняются после разгрузки на складе.</div>
         <div v-if="owned">{{ game.usedUnitIds.includes(unit.id) ? 'Приказ в этом ходу уже выдан' : 'Можно отдать приказ' }}</div>
       </template>
       <div v-if="selectedStock !== undefined">Остаток: {{ selectedStock }}</div>
@@ -47,7 +48,7 @@
       <div>ЛКМ — выбрать</div>
       <div>Shift + ЛКМ — добавить к выделению</div>
       <div>ПКМ по карте — идти, по противнику — атаковать</div>
-      <div>ПКМ по залежи — добывать рабочим</div>
+      <div>ПКМ по дереву или залежи — добывать рабочим</div>
       <div>Курсор к краю экрана — камера</div>
       <div>Зажать колёсико — двигать камеру</div>
       <div>Прокрутить колёсико — изменить масштаб</div>
@@ -80,6 +81,10 @@ const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speed
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']
   if (command?.type === 'deliver') return 'Доставляет груз'
+  if (command?.type === 'gather') {
+    if (command.phase === 'warehouse') return 'Несёт ресурсы на склад'
+    return command.phase === 'harvest' ? 'Добывает ресурсы' : 'Идёт к источнику'
+  }
   if (command?.type === 'attack') return command.destination ? 'Преследует цель' : 'Атакует'
   return command ? 'Движется' : 'Стоит'
 })
