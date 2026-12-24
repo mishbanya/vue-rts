@@ -1,0 +1,190 @@
+import type { Commit } from 'vuex'
+import { buildingPlacement, findSpawnPoint } from '@/game/placement'
+import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
+import {MAP, OBJECT_TYPES, START_OBJECTS, START_UNITS, UNIT_TYPES, getGroup} from '@/game/config'
+import { clampToMap } from '@/game/coords'
+import { findTargetPoints } from '@/game/navigation'
+import type {UnitCommand, MoveCommand, Point, Terrain, Unit} from '@/game/types'
+
+interface BuildPlan {
+  type: string
+  groupId: number
+}
+
+function initialState() {
+  return {
+    map: {
+      ...MAP,
+      terrain: Array.from({ length: MAP.height / MAP.cell }, (_, row) =>
+          Array.from({ length: MAP.width / MAP.cell }, (_, col): Terrain =>
+              col >= 43 && col <= 48 && row >= 15 && row <= 24 ? 'water' : 'land')),
+    },
+    objects: structuredClone(START_OBJECTS),
+    units: structuredClone(START_UNITS),
+    commands: {} as Partial<Record<number, UnitCommand[]>>,
+    selectedId: null as number | null,
+    selectedIds: [] as number[],
+    nextId: Math.max(...[...START_OBJECTS, ...START_UNITS].map(object => object.id)) + 1,
+    buildPlan: null as BuildPlan | null,
+  }
+}
+
+export type GameState = ReturnType<typeof initialState>
+
+const selectedUnits = (state: GameState) =>
+  state.units.filter(unit => state.selectedIds.includes(unit.id))
+
+const selectedUnit = (state: GameState) =>
+  state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
+
+const commitAction = (mutation: string) => ({ commit }: { commit: Commit }, payload?: unknown) =>
+  commit(mutation, payload)
+
+export default {
+  namespaced: true,
+  state: initialState,
+  getters: {
+    selectedUnit,
+    selectedUnits,
+    selectedCommand(state: GameState) {
+      return state.selectedId === null ? undefined : state.commands[state.selectedId]?.[0]
+    },
+    selectedCommands(state: GameState) {
+      return state.selectedIds
+        .map(id => state.commands[id]?.[0])
+        .filter((command): command is MoveCommand => command?.type === 'move')
+    },
+    selected(state: GameState) {
+      return selectedUnit(state) ?? state.objects.find(object => object.id === state.selectedId)
+    },
+  },
+  actions: {
+    reset: commitAction('RESET'),
+    select: commitAction('SELECT'),
+    moveTo: commitAction('MOVE_TO'),
+    moveSelected: commitAction('MOVE_SELECTED'),
+    destroySelectedUnit: commitAction('DESTROY_SELECTED_UNIT'),
+    spawnUnit: commitAction('SPAWN_UNIT'),
+    startBuilding: commitAction('START_BUILDING'),
+    placeBuilding: commitAction('PLACE_BUILDING'),
+    attackSelected: commitAction('ATTACK_SELECTED'),
+    advanceFrame: commitAction('ADVANCE_FRAME'),
+  },
+  mutations: {
+    RESET(state: GameState) {
+      Object.assign(state, initialState())
+    },
+
+    SELECT(state: GameState, payload: number | null | { id: number | null; append?: boolean }) {
+      const id = typeof payload === 'object' && payload !== null ? payload.id : payload
+      const append = typeof payload === 'object' && payload !== null ? Boolean(payload.append) : false
+      state.buildPlan = null
+
+      if (id === null) {
+        state.selectedId = null
+        state.selectedIds = []
+        return
+      }
+
+      const unit = state.units.find(item => item.id === id)
+      if (unit) {
+        if (append) {
+          if (!state.selectedIds.includes(id)) {
+            state.selectedIds.push(id)
+          }
+          state.selectedId = id
+        } else {
+          state.selectedId = id
+          state.selectedIds = [id]
+        }
+        return
+      }
+
+      if (!append) {
+        state.selectedId = id
+        state.selectedIds = []
+      }
+    },
+    MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
+      const unit = state.units.find(unit => unit.id === unitId)
+      if (unit) {
+        const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
+        enqueue(state, unitId, command, append)
+      }
+    },
+    MOVE_SELECTED(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
+      const units = selectedUnits(state)
+      const targets = findTargetPoints(state, units, clampToMap(target, state.map))
+      for (const unit of units) {
+        const unitTarget = targets.get(unit.id)
+        if (!unitTarget) continue
+        const command: MoveCommand = { type: 'move', target: unitTarget }
+        enqueue(state, unit.id, command, append)
+      }
+    },
+    DESTROY_SELECTED_UNIT(state:GameState) {
+      for (const unit of selectedUnits(state)) removeEntity(state, unit.id)
+    },
+    SPAWN_UNIT(state: GameState, type: string) {
+      const building = state.objects.find(object => object.id === state.selectedId)
+
+      if (!building || building.groupId === undefined) return
+      if (!OBJECT_TYPES[building.type].spawnTypes?.includes(type)) return
+
+      const unitType = UNIT_TYPES[type]
+      const position = findSpawnPoint(state, building, UNIT_TYPES[type])
+
+      if (!position) {
+        return
+      }
+
+      state.units.push({
+        id: state.nextId++,
+        type,
+        position,
+        groupId: building.groupId,
+        health: unitType.maxHealth,
+      })
+    },
+    START_BUILDING(state: GameState, plan: BuildPlan) {
+      if (!OBJECT_TYPES[plan.type]?.spawnTypes)
+        return
+
+      if (!getGroup(plan.groupId))
+        return
+
+      state.selectedId = null
+      state.selectedIds = []
+      state.buildPlan = plan
+    },
+
+    PLACE_BUILDING(state: GameState, point: Point) {
+      const plan = state.buildPlan
+      if (!plan)
+        return
+
+      const { position, size, valid } = buildingPlacement(state, plan.type, point)
+      if (!valid) return
+
+      const building = {
+        id: state.nextId++,
+        type: plan.type,
+        groupId: plan.groupId,
+        health: size.maxHealth,
+        position,
+      }
+      state.objects.push(building)
+      state.selectedId = building.id
+      state.selectedIds = []
+      state.buildPlan = null
+    },
+    ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
+      const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
+      if (target?.health === undefined || target.groupId === undefined) return
+      for (const unit of selectedUnits(state)) {
+        if (unit.groupId !== target.groupId) enqueue(state, unit.id, { type: 'attack', targetId }, append)
+      }
+    },
+    ADVANCE_FRAME: advanceFrame,
+  },
+}
