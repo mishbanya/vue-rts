@@ -4,16 +4,27 @@
     <div class="panel panel--top">
       <MatchPanel />
       <BuildPanel />
+      <PoliticsPanel />
     </div>
+    <details class="panel panel--statistics" :open="store.state.game.status === 'finished'">
+      <summary>Статистика сеанса</summary>
+      <MatchStatistics />
+    </details>
     <InfoPanel class="panel panel--bottom" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { useStore } from 'vuex'
+import type { GameState } from '@/store/game'
+import MatchStatistics from '../game/MatchStatistics.vue'
+import PoliticsPanel from '../game/PoliticsPanel.vue'
 import MatchPanel from '../game/MatchPanel.vue'
 import GameField from '../game/GameField.vue'
 import BuildPanel from '../game/BuildPanel.vue'
 import InfoPanel from '../game/InfoPanel.vue'
+
+const store = useStore<{ game: GameState }>()
 </script>
 
 <style scoped>
@@ -40,6 +51,27 @@ import InfoPanel from '../game/InfoPanel.vue'
 
 .panel--top {
   top: var(--panel-inset);
+}
+
+.panel--statistics {
+  top: var(--panel-inset);
+  left: auto;
+  right: var(--panel-inset);
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.panel--statistics summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+@media (max-width: 900px) {
+  .panel--statistics {
+    top: auto;
+    bottom: var(--panel-inset);
+    z-index: 2;
+  }
 }
 
 .panel--bottom {

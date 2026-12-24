@@ -20,6 +20,7 @@
       </div>
       <template v-if="unit">
         <div>Урон: {{ unitType?.damage }}</div>
+        <div>Дальность атаки: {{ unitType?.attackRange }} пикс.</div>
         <div>Скорость передвижения: {{ unitSpeed }}</div>
         <div>Интервал атаки: {{ unitType?.attackSpeed }} с</div>
         <div>{{ unitAction }}</div>
@@ -53,7 +54,7 @@ import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
-const owned = computed(() => selected.value?.groupId === store.state.game.playerId)
+const owned = computed(() => selected.value?.groupId === store.state.game.activeNationId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
 const typeName = computed(() => {
@@ -64,7 +65,8 @@ const group = computed(() => store.getters['game/group'](selected.value?.groupId
 const unitSpeed = computed(() => unit.value && UNIT_TYPES[unit.value.type].speedPxPerSecond)
 const unitAction = computed(() => {
   const command = store.getters['game/selectedCommand']
-  if (command?.type === 'attack') return 'Атакует'
+  if (command?.type === 'deliver') return 'Доставляет груз'
+  if (command?.type === 'attack') return command.destination ? 'Преследует цель' : 'Атакует'
   return command ? 'Движется' : 'Стоит'
 })
 const unitType = computed(() => unit.value && UNIT_TYPES[unit.value.type])

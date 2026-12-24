@@ -3,7 +3,7 @@ export interface Point {
   y: number
 }
 
-export interface GroupInfo {
+export interface Nation {
   id: number
   name: string
   color: string
@@ -24,6 +24,7 @@ export interface ObjectType {
 export interface UnitType extends ObjectType {
   maxHealth: number
   damage: number
+  attackRange: number
   attackSpeed: number
   speedPxPerSecond: number
   terrain: Terrain
@@ -44,8 +45,13 @@ export interface StaticObject extends GameObject {
   health?: number
 }
 
+export const directions = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const
+export type Direction = typeof directions[number]
+
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
+  cargo?: Partial<Record<NonNullable<ObjectType['resource']>, number>>
+  direction?: Direction
   cooldown?: number
   groupId: number
   health: number
@@ -66,4 +72,11 @@ export interface AttackCommand {
   route?: Point[]
 }
 
-export type UnitCommand = MoveCommand | AttackCommand
+export interface DeliveryCommand {
+  type: 'deliver'
+  warehouseId: number
+  destination?: Point
+  route?: Point[]
+}
+
+export type UnitCommand = MoveCommand | AttackCommand | DeliveryCommand

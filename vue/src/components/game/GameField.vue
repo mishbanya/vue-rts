@@ -27,7 +27,7 @@
         <GameObject
             v-for="u in game.units"
             :key="u.id"
-            class="unit"
+            :direction="u.direction"
             :object="u"
             @contextmenu.prevent.stop="orderAtObject($event, u)"
             :type="UNIT_TYPES[u.type]"
@@ -52,6 +52,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 import GameObject from './GameObject.vue'
+import { areEnemies } from '@/game/diplomacy'
 import { CAMERA, OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingPlacement } from '@/game/placement'
 import { clampToMap, projection, toWorldPoint } from '@/game/coords'
@@ -129,8 +130,11 @@ const preview = computed(() => {
 })
 
 const orderAtObject = (event: MouseEvent, target: Entity) => {
-  if (target.groupId !== undefined && selectedUnits.value.some(unit => unit.groupId !== target.groupId)) {
+  if (target.groupId !== undefined && target.groupId !== game.value.activeNationId) {
+    if (!areEnemies(game.value, game.value.activeNationId, target.groupId)) return
     store.dispatch('game/attackSelected', { targetId: target.id, append: event.shiftKey })
+  } else if (target.type === 'warehouse' && selectedUnits.value.some(unit => unit.cargo)) {
+    store.dispatch('game/deliverSelected', { warehouseId: target.id, append: event.shiftKey })
   } else {
     moveSelected(event)
   }
@@ -306,16 +310,12 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.unit {
-  border-radius: 50%;
-}
-
 .placement-preview {
   position: absolute;
   pointer-events: none;
   border: 3px solid #82ff93;
   background: rgb(66 225 90 / 25%);
-  z-index: 1;
+  z-index: 100000;
 }
 
 .placement-preview.blocked {
@@ -324,6 +324,7 @@ onUnmounted(() => {
 }
 
 .target-mark {
+  z-index: 100000;
   position: absolute;
   width: 16px;
   height: 16px;
