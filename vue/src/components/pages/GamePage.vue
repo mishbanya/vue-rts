@@ -5,13 +5,18 @@
     <template v-else>
       <div class="panel panel--top">
         <MatchPanel />
-        <div><ResourceList :values="game.balances[game.playerId]" aria-label="Ресурсы текущей нации" /></div>
+        <div><ResourceList :values="game.balances[game.activeNationId]" aria-label="Ресурсы текущей нации" /></div>
         <div v-if="paused" role="status">Игра на паузе</div>
         <BuildPanel v-show="!paused" />
+        <PoliticsPanel v-show="!paused" />
       </div>
       <TurnControl v-show="!paused" class="panel panel--turn" />
       <InfoPanel v-show="!paused" class="panel panel--bottom" />
     </template>
+    <details v-if="game.status !== 'finished'" class="panel panel--statistics">
+      <summary>Статистика сеанса</summary>
+      <MatchStatistics />
+    </details>
   </div>
 </template>
 
@@ -19,6 +24,8 @@
 import { computed } from 'vue'
 import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
+import MatchStatistics from '../game/MatchStatistics.vue'
+import PoliticsPanel from '../game/PoliticsPanel.vue'
 import MatchPanel from '../game/MatchPanel.vue'
 import MatchResults from '../game/MatchResults.vue'
 import GameField from '../game/GameField.vue'
@@ -61,6 +68,27 @@ const paused = computed(() => game.value.status === 'paused')
   left: var(--panel-inset);
   bottom: var(--panel-inset);
   max-width: min(260px, 100% - 2 * var(--panel-inset));
+}
+
+.panel--statistics {
+  top: var(--panel-inset);
+  left: auto;
+  right: var(--panel-inset);
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.panel--statistics summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+@media (max-width: 900px) {
+  .panel--statistics {
+    top: auto;
+    bottom: var(--panel-inset);
+    z-index: 2;
+  }
 }
 
 .panel--bottom {

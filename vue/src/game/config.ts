@@ -1,12 +1,12 @@
-import type {GroupInfo, ObjectType, StaticObject, Unit, UnitType} from './types'
+import type {Nation, ObjectType, StaticObject, Unit, UnitType} from './types'
 
 // размер карты и cell - размер ячейики сетки в пикселях
 export const MAP = { width: 3000, height: 2000, cell: 50 }
 
-export const GROUPS: GroupInfo[] = [
-  {id: 1, name: 'Группа 1', color: '#FFFF00'},
-  {id: 2, name: 'Группа 2', color: '#FF00FF'},
-  {id: 3, name: 'Группа 3', color: '#00ff48'}
+export const DEFAULT_NATIONS: Nation[] = [
+  {id: 1, name: 'Нация 1', color: '#FFFF00'},
+  {id: 2, name: 'Нация 2', color: '#FF00FF'},
+  {id: 3, name: 'Нация 3', color: '#00ff48'}
 ]
 
 // edgePx - зона у края экрана, где камера начинает двигаться
@@ -24,7 +24,7 @@ export const OBJECT_TYPES: Record<string, ObjectType> = {
   },
   castle: {
     name: 'Замок', width: 3 * MAP.cell, height: 3 * MAP.cell, color: '#6b7280', maxHealth: 1000,
-    spawnTypes: ['warrior'], cost: { wood: 80, stone: 60, ore: 30, gold: 20 },
+    spawnTypes: ['warrior', 'archer'], cost: { wood: 80, stone: 60, ore: 30, gold: 20 },
   },
   warehouse: {
     name: 'Склад', width: 2 * MAP.cell, height: 2 * MAP.cell, color: '#926239', maxHealth: 350,
@@ -44,13 +44,14 @@ export const OBJECT_TYPES: Record<string, ObjectType> = {
 export const UNIT_TYPES: Record<string, UnitType> = {
   worker: {
     name: 'Рабочий', width: 24, height: 24, color: '#0000ff', speedPxPerSecond: 80,
-    maxHealth: 80, damage: 5, attackSpeed: 5, terrain: 'land', cost: { wood: 10, gold: 5 },
+    maxHealth: 80, damage: 5, attackRange: 5, attackSpeed: 5, terrain: 'land', cost: { wood: 10, gold: 5 },
   },
   warrior: {
     name: 'Воин', width: 32, height: 32, color: '#ff0000', speedPxPerSecond: 150,
-    maxHealth: 150, damage: 20, attackSpeed: 10, terrain: 'land', cost: { ore: 10, gold: 15 },
+    maxHealth: 150, damage: 20, attackRange: 5, attackSpeed: 10, terrain: 'land', cost: { ore: 10, gold: 15 },
   },
-  boat: { name: 'Лодка', width: 30, height: 30, color: '#38bdf8', speedPxPerSecond: 110, maxHealth: 100, damage: 8, attackSpeed: 6, terrain: 'water' },
+  archer: { name: 'Лучник', width: 28, height: 28, color: '#f59e0b', speedPxPerSecond: 120, maxHealth: 90, damage: 12, attackRange: 150, attackSpeed: 7, terrain: 'land', cost: { wood: 10, ore: 8, gold: 12 } },
+  boat: { name: 'Лодка', width: 30, height: 30, color: '#38bdf8', speedPxPerSecond: 110, maxHealth: 100, damage: 8, attackRange: 5, attackSpeed: 6, terrain: 'water' },
 }
 
 export const START_OBJECTS: StaticObject[] = [

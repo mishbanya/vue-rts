@@ -4,7 +4,9 @@ import { advanceFrame, enqueue, removeEntity } from '@/game/simulation'
 import { loadMatch, saveMatch } from '@/game/saves'
 import { OBJECT_TYPES, UNIT_TYPES } from '@/game/config'
 import { buildingActionError, pay, quoteTrade, recruitment, shortage, type Trade } from '@/game/economy'
-import { areEnemies, checkVictory } from '@/game/match'
+import { checkVictory } from '@/game/match'
+import { areEnemies, allianceDecision, nationStrengths, setRelation } from '@/game/diplomacy'
+import { statisticsRows, type NationStatistics } from '@/game/statistics'
 import { nextEntityId, standardScenario, type Scenario } from '@/game/scenario'
 import { clampToMap } from '@/game/coords'
 import { findRoute, findTargetPoints } from '@/game/navigation'
@@ -16,9 +18,21 @@ interface BuildPlan {
   groupId: number
 }
 
+function firstNationId(scenario: Pick<Scenario, 'nations' | 'playerId'>) {
+  return scenario.nations.some(nation => nation.id === scenario.playerId)
+    ? scenario.playerId : scenario.nations[0]?.id ?? scenario.playerId
+}
+
+function turnOrder(state: Pick<Scenario, 'nations' | 'playerId'>) {
+  const ids = state.nations.map(nation => nation.id)
+  const start = ids.indexOf(firstNationId(state))
+  return start <= 0 ? ids : [...ids.slice(start), ...ids.slice(0, start)]
+}
+
 function initialState(scenario: Scenario = standardScenario) {
   const state = {
     ...JSON.parse(JSON.stringify(scenario)) as Scenario,
+    activeNationId: firstNationId(scenario),
     turnNumber: 1,
     usedBuildingIds: [] as number[],
     usedUnitIds: [] as number[],
@@ -26,7 +40,7 @@ function initialState(scenario: Scenario = standardScenario) {
       Object.fromEntries(scenario.nations.filter(other => other.id !== nation.id).map(other => [other.id, 'enemy' as 'enemy' | 'ally'])),
     ])),
     visibility: {} as Record<number, NationVision>,
-    statistics: {} as Record<number, { collected: Scenario['balances'][number]; unitsDestroyed: number; buildingsDestroyed: number }>,
+    statistics: {} as Partial<Record<number, NationStatistics>>,
     status: 'running' as 'running' | 'paused' | 'finished',
     winnerId: null as number | null,
     commands: {} as Partial<Record<number, UnitCommand[]>>,
@@ -43,7 +57,7 @@ function initialState(scenario: Scenario = standardScenario) {
 export type GameState = ReturnType<typeof initialState>
 
 const selectedUnits = (state: GameState) =>
-  state.units.filter(unit => unit.groupId === state.playerId && state.selectedIds.includes(unit.id))
+  state.units.filter(unit => unit.groupId === state.activeNationId && state.selectedIds.includes(unit.id))
 
 const selectedUnit = (state: GameState) =>
   state.units.find(unit => unit.id === state.selectedId) ?? selectedUnits(state)[0]
@@ -67,6 +81,12 @@ export default {
   state: initialState,
   getters: {
     group: (state: GameState) => (id?: number) => state.nations.find(nation => nation.id === id),
+    activeNation: (state: GameState) => state.nations.find(nation => nation.id === state.activeNationId),
+    turnOrder,
+    nationStrengths,
+    statisticsRows,
+    unitActionUsed: (state: GameState) => (id: number) => state.usedUnitIds.includes(id),
+    buildingActionUsed: (state: GameState) => (id: number) => state.usedBuildingIds.includes(id),
     selectedUnit,
     selectedUnits,
     selectedCommand(state: GameState) {
@@ -91,6 +111,13 @@ export default {
     reset: commitAction('RESET'),
     startScenario: commitAction('RESET'),
     endTurn: commitAction('END_TURN'),
+    declareRivalry: commitAction('DECLARE_RIVALRY'),
+    proposeAlliance({ state, commit }: { state: GameState; commit: Commit }, id: number) {
+      if (state.status !== 'running' || !areEnemies(state, state.activeNationId, id)) return
+      const decision = allianceDecision(state, id)
+      if (decision !== 'refused') commit('FORM_ALLIANCE', id)
+      return decision
+    },
     togglePause: commitAction('TOGGLE_PAUSE'),
     trade: commitAction('TRADE'),
     select: commitAction('SELECT'),
@@ -108,15 +135,25 @@ export default {
   mutations: {
     RESTORE_MATCH(state: GameState, saved: GameState) {
       // В слотах до появления ходов ещё нет номера хода и действий зданий.
-      Object.assign(state, { turnNumber: 1, usedBuildingIds: [], usedUnitIds: [], visibility: {} }, saved)
-      state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.playerId))
-      if (state.buildPlan?.groupId !== state.playerId) state.buildPlan = null
+      Object.assign(state, { turnNumber: 1, usedBuildingIds: [], usedUnitIds: [], visibility: {}, statistics: {} }, saved)
+      state.activeNationId = state.nations.some(nation => nation.id === saved.activeNationId)
+        ? saved.activeNationId : firstNationId(state)
+      state.usedUnitIds = [...new Set((state.usedUnitIds ?? []).filter(id => state.units.some(unit => unit.id === id)))]
+      state.usedBuildingIds = [...new Set((state.usedBuildingIds ?? []).filter(id => state.objects.some(object => object.id === id)))]
+      state.selectedIds = state.selectedIds.filter(id => state.units.some(unit => unit.id === id && unit.groupId === state.activeNationId))
+      if (state.buildPlan?.groupId !== state.activeNationId) state.buildPlan = null
       state.visibility ??= {}
       if (!Object.keys(state.visibility ?? {}).length) refreshVisibility(state)
       if (state.status === 'running') checkVictory(state)
     },
     RESET(state: GameState, scenario?: Scenario) {
       Object.assign(state, initialState(scenario))
+    },
+    DECLARE_RIVALRY(state: GameState, id: number) {
+      if (state.status === 'running') setRelation(state, id, 'enemy')
+    },
+    FORM_ALLIANCE(state: GameState, id: number) {
+      if (state.status === 'running') setRelation(state, id, 'ally')
     },
     TOGGLE_PAUSE(state: GameState) {
       if (state.status === 'finished') return
@@ -125,11 +162,14 @@ export default {
     },
     END_TURN(state: GameState) {
       if (state.status !== 'running') return
-      const current = state.nations.findIndex(nation => nation.id === state.playerId)
-      state.playerId = state.nations[(current + 1) % state.nations.length].id
+      const order = turnOrder(state)
+      if (!order.length) return
+      state.activeNationId = order[(order.indexOf(state.activeNationId) + 1) % order.length]
       state.turnNumber++
-      state.usedBuildingIds = []
-      state.usedUnitIds = []
+      state.usedBuildingIds = state.usedBuildingIds.filter(id =>
+        state.objects.some(object => object.id === id && object.groupId !== state.activeNationId))
+      state.usedUnitIds = state.usedUnitIds.filter(id =>
+        state.units.some(unit => unit.id === id && unit.groupId !== state.activeNationId))
       state.selectedId = null
       state.selectedIds = []
       state.buildPlan = null
@@ -150,8 +190,8 @@ export default {
 
       const unit = state.units.find(item => item.id === id)
       const entity = unit ?? state.objects.find(item => item.id === id)
-      if (entity && !isVisible(state, state.playerId, entity)) return
-      if (unit?.groupId === state.playerId) {
+      if (entity && !isVisible(state, state.activeNationId, entity)) return
+      if (unit?.groupId === state.activeNationId) {
         if (append) {
           if (!state.selectedIds.includes(id)) {
             state.selectedIds.push(id)
@@ -172,7 +212,7 @@ export default {
     MOVE_TO(state: GameState, { unitId, target, append = false }: { unitId: number; target: Point; append?: boolean }) {
       if (state.status !== 'running') return
       const unit = state.units.find(unit => unit.id === unitId)
-      if (unit?.groupId === state.playerId && !state.usedUnitIds.includes(unitId)) {
+      if (unit?.groupId === state.activeNationId && !state.usedUnitIds.includes(unitId)) {
         const command: MoveCommand = { type: 'move', target: clampToMap(target, state.map) }
         if (!findRoute(state, unit, command.target)) return
         enqueue(state, unitId, command, append)
@@ -181,7 +221,7 @@ export default {
     },
     MOVE_SELECTED(state: GameState, { target, append = false }: { target: Point; append?: boolean }) {
       if (state.status !== 'running') return
-      const units = selectedUnits(state)
+      const units = selectedUnits(state).filter(unit => !state.usedUnitIds.includes(unit.id))
       const targets = findTargetPoints(state, units, clampToMap(target, state.map))
       for (const unit of units) {
         if (state.usedUnitIds.includes(unit.id)) continue
@@ -196,7 +236,7 @@ export default {
     DELIVER_SELECTED(state: GameState, { warehouseId, append = false }: { warehouseId: number; append?: boolean }) {
       if (state.status !== 'running') return
       const warehouse = state.objects.find(object => object.id === warehouseId)
-      if (warehouse?.type !== 'warehouse' || warehouse.groupId !== state.playerId) return
+      if (warehouse?.type !== 'warehouse' || warehouse.groupId !== state.activeNationId) return
       for (const unit of selectedUnits(state)) {
         const cargo = Object.values(unit.cargo ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0)
         if (unit.type === 'worker' && cargo > 0 && !state.usedUnitIds.includes(unit.id) && canReachObject(state, unit, warehouse)) {
@@ -209,8 +249,8 @@ export default {
       if (state.status !== 'running') return
       const source = state.objects.find(object => object.id === targetId)
       if (!source || !OBJECT_TYPES[source.type]?.resource || !source.stock ||
-          !isVisible(state, state.playerId, source)) return
-      const warehouses = state.objects.filter(object => object.type === 'warehouse' && object.groupId === state.playerId)
+          !isVisible(state, state.activeNationId, source)) return
+      const warehouses = state.objects.filter(object => object.type === 'warehouse' && object.groupId === state.activeNationId)
       if (!warehouses.length) return
       for (const unit of selectedUnits(state)) {
         if (unit.type !== 'worker' || state.usedUnitIds.includes(unit.id) || !canReachObject(state, unit, source) ||
@@ -238,18 +278,18 @@ export default {
         id: state.nextId++,
         type,
         position,
-        groupId: state.playerId,
+        groupId: state.activeNationId,
         health: UNIT_TYPES[type].maxHealth,
         ...(type === 'worker' ? { cargoCapacity: 10 } : {}),
       })
-      pay(state.balances[state.playerId], cost)
+      pay(state.balances[state.activeNationId], cost)
       state.usedBuildingIds.push(building.id)
       refreshVisibility(state)
     },
     TRADE(state: GameState, trade: Trade) {
       const market = state.objects.find(object => object.id === state.selectedId)
       if (!market || market.type !== 'market' || buildingActionError(state, market)) return
-      const balance = state.balances[state.playerId]
+      const balance = state.balances[state.activeNationId]
       const { error, income } = quoteTrade(balance, trade)
       if (error || !income) return
       balance[trade.from] -= trade.amount
@@ -258,9 +298,9 @@ export default {
       checkVictory(state)
     },
     START_BUILDING(state: GameState, plan: BuildPlan) {
-      if (state.status !== 'running' || plan.groupId !== state.playerId) return
+      if (state.status !== 'running' || plan.groupId !== state.activeNationId) return
       const cost = OBJECT_TYPES[plan.type]?.cost
-      if (!cost || shortage(state.balances[state.playerId], cost)) return
+      if (!cost || shortage(state.balances[state.activeNationId], cost)) return
 
       state.selectedId = null
       state.selectedIds = []
@@ -269,7 +309,7 @@ export default {
 
     PLACE_BUILDING(state: GameState, point: Point) {
       const plan = state.buildPlan
-      if (state.status !== 'running' || !plan || plan.groupId !== state.playerId) return
+      if (state.status !== 'running' || !plan || plan.groupId !== state.activeNationId) return
       const balance = state.balances[plan.groupId]
       const cost = OBJECT_TYPES[plan.type]?.cost
       if (!cost || shortage(balance, cost)) return
@@ -294,7 +334,7 @@ export default {
     ATTACK_SELECTED(state: GameState, { targetId, append = false }: { targetId: number; append?: boolean }) {
       if (state.status !== 'running') return
       const target = state.units.find(unit => unit.id === targetId) ?? state.objects.find(object => object.id === targetId)
-      if (target?.health === undefined || target.groupId === undefined || !isVisible(state, state.playerId, target)) return
+      if (target?.health === undefined || target.groupId === undefined || !isVisible(state, state.activeNationId, target)) return
       for (const unit of selectedUnits(state)) {
         if (state.usedUnitIds.includes(unit.id)) continue
         if (areEnemies(state, unit.groupId, target.groupId) && canReachObject(state, unit, target)) {

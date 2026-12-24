@@ -17,7 +17,9 @@ export function loadMatch(slot: number): GameState {
   if (!data) throw new Error('Слот пуст.')
   const { version, state } = JSON.parse(data)
   if (version !== 1 || !Array.isArray(state?.map?.terrain) || !Array.isArray(state.units) ||
-      !Array.isArray(state.objects) || !state.nations?.length || !state.victory || !state.commands) {
+      !Array.isArray(state.objects) || !state.nations?.length || !state.victory || !state.commands ||
+      !state.nations.some((nation: { id: number }) => nation.id === state.activeNationId) ||
+      !Array.isArray(state.usedUnitIds) || !Array.isArray(state.usedBuildingIds)) {
     throw new Error('Несовместимый формат сохранения.')
   }
   return state.turnNumber === undefined ? alignBuildingBases(state) : state

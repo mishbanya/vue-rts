@@ -4,7 +4,7 @@
     <div>
       <strong>Ход {{ game.turnNumber }}</strong>
       <div><span class="nation-dot" :style="{ background: nation?.color }" /> {{ nation?.name ?? 'Нация' }}</div>
-      <small>Разведано: {{ game.visibility[game.playerId]?.explored.length ?? 0 }} / {{ game.map.terrain.length * game.map.terrain[0].length }} клеток</small>
+      <small>Разведано: {{ game.visibility[game.activeNationId]?.explored.length ?? 0 }} / {{ game.map.terrain.length * game.map.terrain[0].length }} клеток</small>
     </div>
   </section>
 </template>
@@ -15,7 +15,7 @@ import { useStore } from 'vuex'
 import type { GameState } from '@/store/game'
 const store = useStore<{ game: GameState }>()
 const game = computed(() => store.state.game)
-const nation = computed(() => game.value.nations.find(item => item.id === game.value.playerId))
+const nation = computed(() => game.value.nations.find(item => item.id === game.value.activeNationId))
 </script>
 
 <style scoped>

@@ -30,7 +30,7 @@ const from = ref<Resource>('wood')
 const to = ref<Resource>('gold')
 const amount = ref(10)
 const tradePayload = computed(() => ({ from: from.value, to: to.value, amount: amount.value }))
-const quote = computed(() => quoteTrade(store.state.game.balances[store.state.game.playerId], tradePayload.value))
+const quote = computed(() => quoteTrade(store.state.game.balances[store.state.game.activeNationId], tradePayload.value))
 function trade() { if (!quote.value.error) store.dispatch('game/trade', tradePayload.value) }
 </script>
 

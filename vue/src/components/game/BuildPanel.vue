@@ -1,13 +1,13 @@
 <template>
   <section aria-labelledby="build-panel-title">
     <h2 id="build-panel-title">Строительство</h2>
-    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="store.dispatch('game/startBuilding', { type: buildingType, groupId: game.playerId })">
+    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="store.dispatch('game/startBuilding', { type: buildingType, groupId: game.activeNationId })">
       <label>Здание
         <select v-model="buildingType">
           <option v-for="[key, type] in buildings" :key="key" :value="key">{{ type.name }} ({{ type.width / game.map.cell }}×{{ type.height / game.map.cell }})</option>
         </select>
       </label>
-      <span>{{ store.getters['game/group'](game.playerId)?.name }}</span>
+      <span>{{ store.getters['game/activeNation']?.name }}</span>
       <button type="submit" :disabled="!!error">Строить</button>
     </form>
     <template v-else>
@@ -33,7 +33,7 @@ const game = computed(() => store.state.game)
 const buildings = Object.entries(OBJECT_TYPES).filter(([, type]) => type.cost)
 const buildingType = ref(buildings[0][0])
 const cost = computed(() => OBJECT_TYPES[game.value.buildPlan?.type ?? buildingType.value].cost)
-const error = computed(() => cost.value ? shortage(game.value.balances[game.value.playerId], cost.value) : '')
+const error = computed(() => cost.value ? shortage(game.value.balances[game.value.activeNationId], cost.value) : '')
 </script>
 
 <style scoped>

@@ -1,5 +1,5 @@
-import { GROUPS, MAP, START_OBJECTS, START_UNITS } from './config'
-import type { Balance, GroupInfo, Resource, StaticObject, Terrain, Unit } from './types'
+import { DEFAULT_NATIONS, MAP, START_OBJECTS, START_UNITS } from './config'
+import type { Balance, Nation, Resource, StaticObject, Terrain, Unit } from './types'
 
 export const resources: Record<Resource, string> = { wood: 'Древесина', stone: 'Камень', ore: 'Руда', gold: 'Золото' }
 export const resourceKeys = Object.keys(resources) as Resource[]
@@ -10,7 +10,7 @@ export interface Scenario {
   id: string
   name: string
   map: { width: number; height: number; cell: number; terrain: Terrain[][] }
-  nations: GroupInfo[]
+  nations: Nation[]
   playerId: number
   balances: Record<number, Balance>
   victory: { mode: keyof typeof victoryModes; gold: number }
@@ -26,9 +26,9 @@ export function createScenario(id: string, side: number): Scenario {
       width: side * MAP.cell, height: side * MAP.cell, cell: MAP.cell,
       terrain: Array.from({ length: side }, () => Array<Terrain>(side).fill('land')),
     },
-    nations: structuredClone(GROUPS),
-    playerId: GROUPS[0].id,
-    balances: Object.fromEntries(GROUPS.map(group => [group.id, emptyBalance()])),
+    nations: structuredClone(DEFAULT_NATIONS),
+    playerId: DEFAULT_NATIONS[0].id,
+    balances: Object.fromEntries(DEFAULT_NATIONS.map(group => [group.id, emptyBalance()])),
     victory: { mode: 'destruction', gold: 100 },
     objects: [], units: [],
   }

@@ -240,6 +240,7 @@ test('a destroyed enemy building clears selection and all attacks against it', (
 test('player commands respect the scenario nation, including after loading an old selection', () => {
   const state = game.state()
   state.playerId = 2
+  state.activeNationId = 2
   const m = game.mutations
   m.SELECT(state, 8)
   m.SELECT(state, { id: 7, append: true })

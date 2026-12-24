@@ -26,7 +26,7 @@ export function pay(balance: Balance, cost: Cost): void {
 
 export function buildingActionError(state: GameState, building: StaticObject): string {
   if (state.status !== 'running') return 'Матч сейчас не активен.'
-  if (building.groupId !== state.playerId) return 'Это здание другой нации.'
+  if (building.groupId !== state.activeNationId) return 'Это здание другой нации.'
   if (state.usedBuildingIds.includes(building.id)) return 'Здание уже выполнило действие в этом ходу.'
   return ''
 }
@@ -37,7 +37,7 @@ export function recruitment(state: GameState, building: StaticObject, unitType: 
   const permitted = OBJECT_TYPES[building.type]?.spawnTypes?.includes(unitType)
   const cost = type?.cost
   if (buildingError || !permitted || !cost) return { error: buildingError || 'Нельзя нанять этого юнита.', position: undefined, cost: undefined }
-  const balanceError = shortage(state.balances[state.playerId], cost)
+  const balanceError = shortage(state.balances[state.activeNationId], cost)
   if (balanceError) return { error: balanceError, position: undefined, cost }
   const position = findSpawnPoint(state, building, type)
   return { error: position ? '' : 'Рядом со зданием нет свободного места.', position, cost }
