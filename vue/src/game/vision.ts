@@ -55,7 +55,9 @@ export function refreshVisibility(state: GameState) {
     }
     for (const object of state.objects) {
       if (object.groupId === nation.id || !OBJECT_TYPES[object.type] || object.groupId === undefined) continue
-      if (coveredCells(state, object).some(id => visible.has(id))) knownBuildings[object.id] = structuredClone(object)
+      if (coveredCells(state, object).some(id => visible.has(id))) {
+        knownBuildings[object.id] = { ...object, position: { ...object.position } }
+      }
     }
     for (const [id, object] of Object.entries(knownBuildings)) {
       if (coveredCells(state, object).some(cell => visible.has(cell)) &&

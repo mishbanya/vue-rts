@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
+import { reactive } from 'vue'
 
 async function load(file) {
   const result = await build({ entryPoints: [resolve('src', file)], bundle: true, platform: 'node', format: 'esm', write: false, alias: { '@': resolve('src') } })
@@ -25,6 +26,14 @@ function smallGame() {
   ]
   return game.state(scenario)
 }
+
+test('visibility snapshots can be updated from reactive Vuex state', () => {
+  const state = smallGame()
+  state.objects.push({ id: 6, type: 'house', groupId: 2, health: 200, position: { x: 0, y: 0 } })
+  const reactiveState = reactive(state)
+  assert.doesNotThrow(() => refreshVisibility(reactiveState))
+  assert.deepEqual(reactiveState.visibility[1].knownBuildings[6].position, { x: 0, y: 0 })
+})
 
 test('orders, simulation and fog follow the active nation across a saved turn', () => {
   const state = smallGame()
