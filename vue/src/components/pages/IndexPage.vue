@@ -1,14 +1,10 @@
 <template>
   <div>
-    <RouterLink class="start-button" :to="{ name: $routes.GAME }">
+    <RouterLink class="start-button" to="/game">
      Начать игру!
     </RouterLink>
   </div>
 </template>
-
-<script setup lang="ts">
-
-</script>
 
 <style scoped>
 .start-button {

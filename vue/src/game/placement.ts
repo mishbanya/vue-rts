@@ -2,6 +2,20 @@ import { OBJECT_TYPES } from './config'
 import { canPlace, type NavigationState } from './navigation'
 import type { Point, StaticObject, UnitType } from './types'
 
+// В старых картах центры домов 100×70 и замков 200×160 не совпадали с новой сеткой.
+export function alignBuildingBases<T extends NavigationState>(state: T): T {
+  const { width, height, cell } = state.map
+  for (const object of state.objects) {
+    if (object.type !== 'house' && object.type !== 'castle') continue
+    const size = OBJECT_TYPES[object.type]
+    const left = (width - size.width) / 2
+    const top = (height - size.height) / 2
+    object.position.x = Math.round((object.position.x + left) / cell) * cell - left
+    object.position.y = Math.round((object.position.y + top) / cell) * cell - top
+  }
+  return state
+}
+
 function* perimeter(cols: number, rows: number) {
   for (let col = -1; col <= cols; col++) {
     yield { col, row: -1 }

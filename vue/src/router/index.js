@@ -6,9 +6,11 @@ import GamePage from './../components/pages/GamePage.vue'
 export const ROUTES = {
   INDEX: 'INDEX',
   GAME: 'GAME',
+  EDITOR: 'EDITOR',
 }
 
 const routes = [
+  { name: ROUTES.EDITOR, path: '/editor', component: () => import('../components/pages/EditorPage.vue') },
   {
     name: ROUTES.GAME,
     path: '/game',

@@ -29,11 +29,15 @@ export function canPlace(state: NavigationState, position: Point, size: ObjectTy
 
 export function canTravel(state: NavigationState, from: Point, to: Point, unit: Unit): boolean {
   const type = UNIT_TYPES[unit.type]
+  return segmentClear(state.map.cell, from, to, point => canPlace(state, point, type, type.terrain, unit.id))
+}
+
+function segmentClear(cell: number, from: Point, to: Point, free: (point: Point) => boolean) {
   const length = Math.hypot(to.x - from.x, to.y - from.y)
-  const steps = Math.max(1, Math.ceil(length / (state.map.cell / 5)))
+  const steps = Math.max(1, Math.ceil(length / (cell / 5)))
   for (let i = 1; i <= steps; i++) {
     const t = i / steps
-    if (!canPlace(state, { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, type, type.terrain, unit.id)) return false
+    if (!free({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })) return false
   }
   return true
 }
@@ -46,13 +50,79 @@ function* nearbyCells(col: number, row: number, radius: number, cols: number, ro
   }
 }
 
+export function coveredCells(map: NavigationState['map'], entity: GameObject, padding?: ObjectType) {
+  const size = UNIT_TYPES[entity.type] ?? OBJECT_TYPES[entity.type]
+  const dx = (size.width + (padding?.width ?? 0)) / 2
+  const dy = (size.height + (padding?.height ?? 0)) / 2
+  const x = entity.position.x + map.width / 2
+  const y = entity.position.y + map.height / 2
+  const cols = map.width / map.cell
+  const firstCol = Math.max(0, Math.floor((x - dx) / map.cell))
+  const endCol = Math.min(cols, Math.ceil((x + dx) / map.cell))
+  const firstRow = Math.max(0, Math.floor((y - dy) / map.cell))
+  const endRow = Math.min(map.terrain.length, Math.ceil((y + dy) / map.cell))
+  const cells: number[] = []
+  for (let row = firstRow; row < endRow; row++) {
+    for (let col = firstCol; col < endCol; col++) cells.push(row * cols + col)
+  }
+  return cells
+}
+
+// В пределах одного поиска пути препятствия неподвижны. Расширяем их на половину
+// размера юнита, чтобы для каждой точки проверять только её клетку.
+function routeCollisionCheck({ map, objects, units }: NavigationState, unit: Unit) {
+  const type = UNIT_TYPES[unit.type]
+  const cols = map.width / map.cell
+  const col = (x: number) => Math.floor((x + map.width / 2) / map.cell)
+  const row = (y: number) => Math.floor((y + map.height / 2) / map.cell)
+  const buckets = new Map<number, NavigationState>()
+  const empty: NavigationState = { map, objects: [], units: [] }
+  for (const entity of [...objects, ...units]) {
+    if (entity.id === unit.id) continue
+    for (const key of coveredCells(map, entity, type)) {
+      const bucket = buckets.get(key) ?? { map, objects: [], units: [] }
+      if (UNIT_TYPES[entity.type]) bucket.units.push(entity as Unit)
+      else bucket.objects.push(entity)
+      buckets.set(key, bucket)
+    }
+  }
+  return (point: Point) => {
+    const bucket = buckets.get(row(point.y) * cols + col(point.x)) ?? empty
+    return canPlace(bucket, point, type, type.terrain)
+  }
+}
+
 export function findRoute(state: NavigationState, unit: Unit, target: Point): Point[] | null {
   const type = UNIT_TYPES[unit.type]
   if (!canPlace(state, target, type, type.terrain, unit.id)) return null
-  if (canTravel(state, unit.position, target, unit)) return [target]
+  return searchRoute(state, unit, () => target)
+}
+
+// Ближайшая точка в радиусе удара от границ цели. Внутри радиуса идти не нужно.
+export function approachPoint(unit: Unit, target: GameObject, range: number) {
+  const actor = UNIT_TYPES[unit.type]
+  const size = UNIT_TYPES[target.type] ?? OBJECT_TYPES[target.type]
+  const gap = (delta: number, extent: number) => Math.sign(delta) * Math.max(0, Math.abs(delta) - extent)
+  return (from: Point): Point => {
+    const dx = gap(target.position.x - from.x, (actor.width + size.width) / 2)
+    const dy = gap(target.position.y - from.y, (actor.height + size.height) / 2)
+    const distance = Math.hypot(dx, dy)
+    if (distance <= range + 1e-6) return from
+    const fraction = 1 - range / distance
+    return { x: from.x + dx * fraction, y: from.y + dy * fraction }
+  }
+}
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+
+// Один поиск A* до точки или до любой достижимой позиции вокруг цели.
+export function searchRoute(state: NavigationState, unit: Unit, goal: (from: Point) => Point): Point[] | null {
+  const direct = goal(unit.position)
+  if (canTravel(state, unit.position, direct, unit)) return [direct]
+  const free = routeCollisionCheck(state, unit)
   const { width, height, cell } = state.map
-  const cols = width / cell, rows = height / cell, start = cols * rows, end = start + 1
-  const point = (index: number): Point => index === start ? unit.position : index === end ? target : {
+  const cols = width / cell, rows = height / cell, start = cols * rows
+  const point = (index: number): Point => index === start ? unit.position : {
     x: (index % cols + 0.5) * cell - width / 2,
     y: (Math.floor(index / cols) + 0.5) * cell - height / 2,
   }
@@ -64,26 +134,24 @@ export function findRoute(state: NavigationState, unit: Unit, target: Point): Po
   while (open.length) {
     const current = open.pop()
     if (closed.has(current)) continue
-    if (current === end) {
-      const route: Point[] = []
-      for (let at = end; at !== start; at = previous.get(at)!) route.push(point(at))
-      return route.reverse()
-    }
     closed.add(current)
     const center = point(current)
+    const target = goal(center)
+    if (distance(center, target) <= 2 * cell && segmentClear(cell, center, target, free)) {
+      const route = [target]
+      for (let at = current; at !== start; at = previous.get(at)!) route.push(point(at))
+      return route.reverse()
+    }
     const col = Math.floor((center.x + width / 2) / cell)
     const row = Math.floor((center.y + height / 2) / cell)
-    const neighbors = [...nearbyCells(col, row, current === start ? 2 : 1, cols, rows)]
-    if (Math.abs(center.x - target.x) <= 2 * cell && Math.abs(center.y - target.y) <= 2 * cell) neighbors.push(end)
-    for (const neighbor of neighbors) {
+    for (const neighbor of nearbyCells(col, row, current === start ? 2 : 1, cols, rows)) {
       if (closed.has(neighbor)) continue
       const nextPoint = point(neighbor)
-      if (!canTravel(state, center, nextPoint, unit)) continue
-      const next = costs.get(current)! + Math.hypot(nextPoint.x - center.x, nextPoint.y - center.y)
-      if (next >= (costs.get(neighbor) ?? Infinity)) continue
+      const next = costs.get(current)! + distance(center, nextPoint)
+      if (next >= (costs.get(neighbor) ?? Infinity) || !segmentClear(cell, center, nextPoint, free)) continue
       costs.set(neighbor, next)
       previous.set(neighbor, current)
-      open.push(neighbor, next + Math.hypot(nextPoint.x - target.x, nextPoint.y - target.y))
+      open.push(neighbor, next + distance(nextPoint, goal(nextPoint)))
     }
   }
   return null

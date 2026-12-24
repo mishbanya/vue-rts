@@ -3,13 +3,19 @@ export interface Point {
   y: number
 }
 
-export interface GroupInfo {
+export interface Nation {
   id: number
   name: string
   color: string
 }
 
+export type Resource = 'wood' | 'stone' | 'ore' | 'gold'
+export type Balance = Record<Resource, number>
+export type Cost = Partial<Balance>
+
 export interface ObjectType {
+  resource?: Resource
+  cost?: Cost
   name: string
   width: number
   height: number
@@ -23,6 +29,7 @@ export interface ObjectType {
 export interface UnitType extends ObjectType {
   maxHealth: number
   damage: number
+  attackRange: number
   attackSpeed: number
   speedPxPerSecond: number
   terrain: Terrain
@@ -38,12 +45,19 @@ export interface GameObject {
 
 // статичный объект на карте
 export interface StaticObject extends GameObject {
+  stock?: number
   type: string // из OBJECT_TYPES
   health?: number
 }
 
+export const directions = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const
+export type Direction = typeof directions[number]
+
 // движущийся объект (юнит)
 export interface Unit extends GameObject {
+  cargo?: Partial<Balance>
+  cargoCapacity?: number
+  direction?: Direction
   cooldown?: number
   groupId: number
   health: number
@@ -64,4 +78,22 @@ export interface AttackCommand {
   route?: Point[]
 }
 
-export type UnitCommand = MoveCommand | AttackCommand
+export interface DeliverCommand {
+  type: 'deliver'
+  warehouseId: number
+  destination?: Point
+  route?: Point[]
+}
+
+export interface GatherCommand {
+  type: 'gather'
+  targetId: number
+  warehouseId?: number
+  phase?: 'source' | 'harvest' | 'warehouse'
+  progress?: number
+  destination?: Point
+  route?: Point[]
+}
+
+export type UnitCommand = MoveCommand | AttackCommand | DeliverCommand | GatherCommand
+export type DeliveryCommand = DeliverCommand
