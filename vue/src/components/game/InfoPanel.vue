@@ -53,7 +53,7 @@ import type { StaticObject, Unit } from '@/game/types'
 
 const store = useStore()
 const selected = computed<Unit | StaticObject | undefined>(() => store.getters['game/selected'])
-const owned = computed(() => selected.value?.groupId === store.state.game.playerId)
+const owned = computed(() => selected.value?.groupId === store.state.game.activeNationId)
 const unit = computed<Unit | undefined>(() => store.getters['game/selectedUnit'])
 const selectedUnits = computed<Unit[]>(() => store.getters['game/selectedUnits'])
 const typeName = computed(() => {

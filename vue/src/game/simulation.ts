@@ -13,6 +13,8 @@ export function removeEntity(state: GameState, id: number) {
   state.objects = state.objects.filter(object => object.id !== id)
   state.selectedIds = state.selectedIds.filter(selected => selected !== id)
   if (state.selectedId === id) state.selectedId = state.selectedIds[0] ?? null
+  state.usedUnitIds = state.usedUnitIds.filter(used => used !== id)
+  state.usedBuildingIds = state.usedBuildingIds.filter(used => used !== id)
   delete state.commands[id]
   for (const [owner, queue] of Object.entries(state.commands)) {
     const remaining = queue?.filter(command => command.type !== 'attack' || command.targetId !== id)

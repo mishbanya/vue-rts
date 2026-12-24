@@ -1,13 +1,13 @@
 <template>
   <section aria-labelledby="build-panel-title">
     <h2 id="build-panel-title">Строительство</h2>
-    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="store.dispatch('game/startBuilding', { type: buildingType, groupId: game.playerId })">
+    <form v-if="!game.buildPlan" class="build-controls" @submit.prevent="store.dispatch('game/startBuilding', { type: buildingType, groupId: game.activeNationId })">
       <label>Здание
         <select v-model="buildingType">
           <option v-for="[key, type] in buildings" :key="key" :value="key">{{ type.name }}</option>
         </select>
       </label>
-      <span>{{ store.getters['game/group'](game.playerId)?.name }}</span>
+      <span>{{ store.getters['game/activeNation']?.name }}</span>
       <button type="submit">Строить</button>
     </form>
     <template v-else>
